@@ -10,6 +10,32 @@ const CmdTpl = (function() {
   // 内部模板表: key = "vendor_deviceClass" (例: "huawei_router")
   const _templates = {};
 
+  /** 净化配置里所有用户可控字符串：移除控制字符，防止 name/peerName/desc/ip 等
+   *  字段里的 \r\n 变成新的设备命令行（配置注入）。只处理字符串值，不动模板自身
+   *  用于生成多行命令的 '\n' 字面量。返回浅拷贝，不修改传入对象。 */
+  function sanitizeConfig(cfg) {
+    if (!cfg || typeof cfg !== 'object') return cfg;
+    const clean = (v) => String(v == null ? '' : v).replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim();
+    const out = {};
+    Object.keys(cfg).forEach(function(k) {
+      const v = cfg[k];
+      if (typeof v === 'string') out[k] = clean(v);
+      else if (Array.isArray(v)) out[k] = v.map(function(item) {
+        if (typeof item === 'string') return clean(item);
+        if (item && typeof item === 'object') {
+          const o = {};
+          Object.keys(item).forEach(function(ik) {
+            o[ik] = (typeof item[ik] === 'string') ? clean(item[ik]) : item[ik];
+          });
+          return o;
+        }
+        return item;
+      });
+      else out[k] = v;
+    });
+    return out;
+  }
+
   /** 注册模板
    *  @param {string}   vendor      — 厂商标识 (huawei / h3c / cisco / …)
    *  @param {string}   deviceClass — 设备类别 (router / switch / endpoint)
@@ -65,7 +91,7 @@ const CmdTpl = (function() {
     }
 
     try {
-      return fn(config);
+      return fn(sanitizeConfig(config));
     } catch (err) {
       return '# 错误: 模板执行异常\n# ' + err.message + '\n';
     }
@@ -101,7 +127,7 @@ const CmdTpl = (function() {
       // 终端/监控设备跳过
       if (vendor === 'endpoint' || dClass === 'endpoint') return;
 
-      var config = buildEnhancedConfig(dev);
+      var config = sanitizeConfig(buildEnhancedConfig(dev));
 
       // 强制注入 customVlans: localStorage (用 dev.id) > 模型数据
       var savedVlans = null;

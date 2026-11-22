@@ -213,7 +213,12 @@ function _hvlans(cfg) {
 function _hepVlan(cfg, link) {
   // 优先使用对端设备自身设置的 VLAN
   if (link.peerVlan) return link.peerVlan;
-  if (customVlans && customVlans.length > 0) return customVlans[0].id;
+  // 注意：customVlans 是 register 回调内的局部变量，在此全局函数中不可见（会抛 ReferenceError）。
+  // 与 _hvlans / _findCustomIp 保持一致，统一从 localStorage / cfg 读取。
+  var cv = null;
+  try { if (cfg.id) { var raw = localStorage.getItem('vlan_' + cfg.id); if (raw) cv = JSON.parse(raw); } } catch(e) {}
+  if (!cv || cv.length === 0) cv = cfg.customVlans || window.__savedCustomVlans || [];
+  if (cv && cv.length > 0) return cv[0].id;
   return (link.peerType === 'camera' || link.peerType === 'nvr') && cfg.vlansOnDevice && cfg.vlansOnDevice.length > 1 ? cfg.vlansOnDevice[1] : (cfg.vlan || '1');
 }
 function _gatewayForVlan(ip, vlanId) {

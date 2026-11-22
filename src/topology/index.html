@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>openshell 2.1 · 网络拓扑配置工具</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self';" />
+  <title>openshell 2.2 · 网络拓扑配置工具</title>
   <link rel="stylesheet" href="css/style.css">
   <script src="vendor/g6.min.js"></script>
 </head>
@@ -399,41 +400,8 @@
   <script src="js/smart-config.js"></script>
   <script src="js/smart-panel.js"></script>
 
-  <!-- 动态填充厂商下拉 + 交换机层级 + 功能勾选框 -->
-  <script>
-    (function() {
-      var vendorSel = document.getElementById('cfg-vendor');
-      if (vendorSel) {
-        VendorList.forEach(function(v) {
-          var opt = document.createElement('option');
-          opt.value = v.slug;
-          opt.textContent = v.label;
-          vendorSel.appendChild(opt);
-        });
-      }
-      var layerSel = document.getElementById('cfg-switch-layer');
-      if (layerSel) {
-        SwitchLayerOptions.forEach(function(sl) {
-          var opt = document.createElement('option');
-          opt.value = sl.slug;
-          opt.textContent = sl.label;
-          layerSel.appendChild(opt);
-        });
-      }
-      var featContainer = document.getElementById('feature-checkboxes');
-      if (featContainer) {
-        FeatureList.forEach(function(f) {
-          var label = document.createElement('label');
-          var cb = document.createElement('input');
-          cb.type = 'checkbox';
-          cb.id = 'feat-' + f.slug;
-          label.appendChild(cb);
-          label.appendChild(document.createTextNode(' ' + f.label));
-          featContainer.appendChild(label);
-        });
-      }
-    })();
-  </script>
+  <!-- 动态填充厂商下拉 + 交换机层级 + 功能勾选框（外联，配合严格 CSP） -->
+  <script src="js/form-init.js"></script>
 
 </body>
 </html>

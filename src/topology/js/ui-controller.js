@@ -320,7 +320,7 @@ function updateConnectionList() {
   conns.forEach(function(c) {
     var fpPref = (sel.type && PortPrefix[sel.type]) ? PortPrefix[sel.type] + '/' : '';
     html += '<div class="conn-item">' +
-      '<span class="conn-port">' + fpPref + c.localPort + '</span>' +
+      '<span class="conn-port">' + escapeHtml(fpPref + c.localPort) + '</span>' +
       '<span class="conn-arrow"> ↔ </span>' +
       '<span class="conn-peer">' + escapeHtml(c.peerName) + '</span>' +
       '</div>';
@@ -328,10 +328,15 @@ function updateConnectionList() {
   UIRefs.connectionList.innerHTML = html;
 }
 
+/* 统一 HTML 转义：覆盖 & < > " ' 五个字符，既可用于文本节点也可用于带引号的属性值。
+   单引号一并转义，避免拼进 onclick="fn('...')" 之类的内联处理器时逃逸。 */
 function escapeHtml(str) {
-  var div = document.createElement('div');
-  div.appendChild(document.createTextNode(str));
-  return div.innerHTML;
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 /* ============================================================
@@ -499,6 +504,12 @@ function bindVlanModal() {
   if (cancelBtn) cancelBtn.addEventListener('click', closeVlanModal);
   if (addBtn) addBtn.addEventListener('click', function() { addVlanRow(); });
   if (overlay) overlay.addEventListener('click', function(e) { if (e.target === overlay) closeVlanModal(); });
+  // 事件委托：删除行按钮由 addVlanRow 动态生成，避免内联 onclick（配合 CSP）
+  var tbody = document.querySelector('#vlan-table tbody');
+  if (tbody) tbody.addEventListener('click', function(e) {
+    var btn = e.target.closest('[data-act="del-vlan-row"]');
+    if (btn) { var row = btn.closest('tr'); if (row) row.remove(); }
+  });
 }
 
 function openVlanModal() {
@@ -528,12 +539,12 @@ function addVlanRow(data) {
   var d = data || { id: '', name: '', desc: '', ip: '', mask: '255.255.255.0' };
   var tr = document.createElement('tr');
   tr.innerHTML =
-    '<td class="id-col"><input type="number" placeholder="10" value="' + d.id + '" min="1" max="4094"></td>' +
-    '<td class="name-col"><input type="text" placeholder="办公网络" value="' + _esc(d.name) + '"></td>' +
-    '<td class="desc-col"><input type="text" placeholder="Office" value="' + _esc(d.desc) + '"></td>' +
-    '<td class="ip-col"><input type="text" placeholder="192.168.10.1" value="' + d.ip + '"></td>' +
-    '<td class="mask-col"><input type="text" placeholder="255.255.255.0" value="' + (d.mask || '255.255.255.0') + '"></td>' +
-    '<td class="act-col"><button class="del-row-btn" onclick="this.closest(\'tr\').remove()">✕</button></td>';
+    '<td class="id-col"><input type="number" placeholder="10" value="' + escapeHtml(d.id) + '" min="1" max="4094"></td>' +
+    '<td class="name-col"><input type="text" placeholder="办公网络" value="' + escapeHtml(d.name) + '"></td>' +
+    '<td class="desc-col"><input type="text" placeholder="Office" value="' + escapeHtml(d.desc) + '"></td>' +
+    '<td class="ip-col"><input type="text" placeholder="192.168.10.1" value="' + escapeHtml(d.ip) + '"></td>' +
+    '<td class="mask-col"><input type="text" placeholder="255.255.255.0" value="' + escapeHtml(d.mask || '255.255.255.0') + '"></td>' +
+    '<td class="act-col"><button type="button" class="del-row-btn" data-act="del-vlan-row" title="删除此行">✕</button></td>';
   tbody.appendChild(tr);
 }
 
@@ -593,9 +604,9 @@ function renderVlanSummary(vlans) {
   var html = '<div style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">' + vlans.length + ' 个 VLAN · 点击上方按钮编辑</div>';
   vlans.forEach(function(v) {
     html += '<div style="display:flex;gap:6px;padding:2px 0;align-items:center;">' +
-      '<span style="min-width:28px;font-weight:600;color:var(--accent);">' + v.id + '</span>' +
-      '<span style="flex:1;">' + (v.name || 'VLAN ' + v.id) + '</span>' +
-      '<span style="color:var(--text-muted);font-size:11px;font-family:var(--font-mono);">' + (v.ip || '-') + '/' + (v.mask || '-') + '</span>' +
+      '<span style="min-width:28px;font-weight:600;color:var(--accent);">' + escapeHtml(v.id) + '</span>' +
+      '<span style="flex:1;">' + escapeHtml(v.name || 'VLAN ' + v.id) + '</span>' +
+      '<span style="color:var(--text-muted);font-size:11px;font-family:var(--font-mono);">' + escapeHtml(v.ip || '-') + '/' + escapeHtml(v.mask || '-') + '</span>' +
       '</div>';
   });
   UIRefs.vlanSummary.innerHTML = html;
@@ -625,24 +636,40 @@ function renderL2DerivedVlanSummary(nodeData, g) {
       var isDerived = derived.indexOf(v) >= 0;
       var tag = isDerived ? '反推' : '手动';
       html += '<div style="display:inline-flex;align-items:center;gap:2px;margin:3px 6px 3px 0;padding:3px 8px;background:' + (isDerived ? '#DBEAFE' : '#FEF2F2') + ';border:1px solid ' + (isDerived ? '#93C5FD' : '#FECACA') + ';border-radius:6px;padding:4px 8px;gap:4px;">' +
-        '<span style="font-weight:600;color:var(--accent);">' + v + '</span>' +
+        '<span style="font-weight:600;color:var(--accent);">' + escapeHtml(v) + '</span>' +
         '<span style="color:var(--text-muted);margin-left:2px;font-size:10px;">' + tag + '</span>';
-      // 仅手动添加的可以删除
+      // 仅手动添加的可以删除（用 data 属性 + 事件委托，避免内联 onclick）
       if (!isDerived) {
-        html += '<button onclick="removeL2VlanId(\'' + v + '\')" title="删除此 VLAN ID" style="background:#DC2626;color:white;border:none;border-radius:3px;padding:1px 8px;font-size:10px;cursor:pointer;">🗑 删除</button>';
+        html += '<button type="button" data-act="del-l2-vlan" data-vlan="' + escapeHtml(v) + '" title="删除此 VLAN ID" style="background:#DC2626;color:white;border:none;border-radius:3px;padding:1px 8px;font-size:10px;cursor:pointer;">🗑 删除</button>';
       }
       html += '</div>';
     });
   }
 
-  // 手动追加 VLAN ID
+  // 手动追加 VLAN ID（内联事件改委托，配合 CSP）
   html += '<div style="display:flex;gap:4px;margin-top:8px;padding-top:6px;border-top:1px solid var(--border-light);">' +
-    '<input id="l2-vlan-input" type="number" min="1" max="4094" placeholder="VLAN ID" style="width:75px;padding:3px 6px;border:1px solid var(--border-medium);border-radius:3px;font-size:12px;" onkeydown="if(event.key===\'Enter\')addL2VlanId()">' +
-    '<button onclick="addL2VlanId()" class="btn-small">＋ 添加</button>' +
+    '<input id="l2-vlan-input" type="number" min="1" max="4094" placeholder="VLAN ID" style="width:75px;padding:3px 6px;border:1px solid var(--border-medium);border-radius:3px;font-size:12px;">' +
+    '<button type="button" data-act="add-l2-vlan" class="btn-small">＋ 添加</button>' +
     '</div>';
 
   UIRefs.vlanSummary.innerHTML = html;
   window.__l2NodeId = nodeData.id;
+  bindL2VlanEvents();
+}
+
+/** L2 VLAN 摘要区的事件委托（每次重绘后 rebinding，用一次性标记避免重复绑定） */
+function bindL2VlanEvents() {
+  var box = UIRefs.vlanSummary;
+  if (!box || box.__eventsBound) return;
+  box.__eventsBound = true;
+  box.addEventListener('click', function(e) {
+    var del = e.target.closest('[data-act="del-l2-vlan"]');
+    if (del) { removeL2VlanId(del.getAttribute('data-vlan')); return; }
+    if (e.target.closest('[data-act="add-l2-vlan"]')) addL2VlanId();
+  });
+  box.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter' && e.target.id === 'l2-vlan-input') { e.preventDefault(); addL2VlanId(); }
+  });
 }
 
 /** 手动为 L2 交换机追加 VLAN ID */
@@ -670,7 +697,7 @@ function removeL2VlanId(vlanId) {
   renderL2DerivedVlanSummary(sel, graph);
 }
 
-function _esc(s) { return (s || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function _esc(s) { return escapeHtml(s); }
 
 /** IP 合法性校验: 单播 A/B/C 类, 排除 0/127/>=224 */
 function _isValidUnicastIP(ip) {

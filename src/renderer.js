@@ -664,14 +664,22 @@ function activateTab(id) {
     if (on) setTimeout(() => { try { t.fit.fit(); t.term.focus(); } catch {} }, 10);
   });
 }
-function closeTab(id) {
+async function closeTab(id) {
   const t = tabs.get(id);
   if (!t) return;
   if (t.type === 'ssh') api.sshDisconnect(t.id);
   try { api.logEnd(t.id); } catch {}
   if (t.onDataDisposable) { try { t.onDataDisposable.dispose(); } catch {} }
-  if (t.serialWriter) { try { t.serialWriter.releaseLock(); } catch {} }
-  if (t.serial) { t.serialReading = false; try { t.serial.close(); } catch {} }
+  // 串口：先 cancel 读循环（唤醒永久 pending 的 read()），释放锁后再 close，
+  // 否则设备静默时 read 不会返回、releaseLock/close 抛错，COM 口被锁死无法再次打开。
+  if (t.type === 'serial') {
+    t.serialReading = false;
+    if (t.serialWriter) { try { await t.serialWriter.close(); } catch { try { t.serialWriter.releaseLock(); } catch {} } }
+    if (t.serialReader) { try { await t.serialReader.cancel(); } catch {} }
+    // 给读循环 finally 一个微任务窗口完成 releaseLock
+    await new Promise((r) => setTimeout(r, 0));
+    if (t.serial) { try { await t.serial.close(); } catch {} }
+  } else if (t.serial) { t.serialReading = false; try { t.serial.close(); } catch {} }
   if (t.term) { try { t.term.dispose(); } catch {} }
   t.slot.remove();
   t.el.remove();
@@ -1057,10 +1065,14 @@ function toggleSftp() {
 async function loadSftpDir(tab, dir) {
   if (!tab || tab.type !== 'ssh') return;
   tab.cwd = dir || '.';
+  // 请求序号：目录列表是异步返回的，快速切换目录/标签时用序号丢弃过期结果，
+  // 避免「先发后到」让列表内容与实际 cwd 不一致（曾导致删除错目录的文件）。
+  const mySeq = (tab.sftpSeq = (tab.sftpSeq || 0) + 1);
   $('sftp-path').textContent = tab.cwd;
   $('sftp-list').textContent = '读取中…';
   try {
     const list = await api.sftpReaddir(tab.id, tab.cwd);
+    if (tab.sftpSeq !== mySeq || activeTabId !== tab.id) return;
     const host = $('sftp-list');
     host.textContent = '';
     if (tab.cwd !== '/' && tab.cwd !== '.') {
@@ -1092,7 +1104,9 @@ async function loadSftpDir(tab, dir) {
       fsize.textContent = isDir ? '' : formatBytes(entry.attrs.size);
       row.append(icon, fname, fsize);
       row.onclick = () => {
-        selectedSftpRow = { row, entry, tabId: tab.id };
+        // 记录选中时的实际目录：删除/下载必须用这个目录拼路径，
+        // 不能用「当前 tab.cwd」（用户随后切换目录时会指向错误位置）。
+        selectedSftpRow = { row, entry, tabId: tab.id, dir: tab.cwd };
         [...host.children].forEach((c) => c.style.background = '');
         row.style.background = 'var(--panel-2)';
       };
@@ -1100,6 +1114,7 @@ async function loadSftpDir(tab, dir) {
       host.appendChild(row);
     });
   } catch (e) {
+    if (tab.sftpSeq !== mySeq || activeTabId !== tab.id) return;
     $('sftp-list').textContent = '';
     const div = document.createElement('div');
     div.className = 'danger';
@@ -1109,10 +1124,11 @@ async function loadSftpDir(tab, dir) {
   }
 }
 function loadSfptdirSafe(tab, dir) { loadSftpDir(tab, dir).catch(() => {}); }
-function remotePath(name) {
-  const tab = currentTab();
-  if (!tab) return '';
-  const base = tab.cwd === '.' ? '' : tab.cwd.replace(/\/$/, '') + '/';
+function remotePath(name, dir) {
+  // dir 显式传入时使用它（删除/下载用选中时的目录），否则回退到当前 tab.cwd
+  let baseDir = dir;
+  if (baseDir == null) { const tab = currentTab(); baseDir = tab ? tab.cwd : ''; }
+  const base = (baseDir == null || baseDir === '.' || baseDir === '') ? '' : String(baseDir).replace(/\/$/, '') + '/';
   return base + name;
 }
 
@@ -1178,9 +1194,11 @@ async function openSerialTab(session) {
       writer.write(new TextEncoder().encode(data)).catch(() => {});
       if (logging.enabled && logging.logInput && api.logWrite) api.logWrite(tab.id, data, meta);
     });
+    // 把 reader 暴露到 tab 上，关闭标签时可主动 cancel()，唤醒永久 pending 的 read()
     (async () => {
       while (tab.serialReading && port.readable) {
         const reader = port.readable.getReader();
+        tab.serialReader = reader;
         try {
           while (tab.serialReading) {
             const { value, done } = await reader.read();
@@ -1190,13 +1208,15 @@ async function openSerialTab(session) {
             if (logging.enabled && api.logWrite) api.logWrite(tab.id, chunk, meta);
           }
         } catch (e) {
-          if (tab.term) tab.term.writeln(`\r\n\x1b[31m[Serial] ${e.message}\x1b[0m`);
-          if (logging.enabled && api.logWrite) api.logWrite(tab.id, '[ERROR] ' + e.message + '\r\n', meta);
+          // 正常关闭时 cancel() 会抛 AbortError，属于预期，不显示错误
+          if (tab.serialReading && tab.term) tab.term.writeln(`\r\n\x1b[31m[Serial] ${e.message}\x1b[0m`);
+          if (tab.serialReading && logging.enabled && api.logWrite) api.logWrite(tab.id, '[ERROR] ' + e.message + '\r\n', meta);
         } finally {
           try { reader.releaseLock(); } catch {}
+          if (tab.serialReader === reader) tab.serialReader = null;
         }
       }
-    })();
+    })().catch((e) => { if (tab.term) tab.term.writeln(`\r\n\x1b[31m[Serial] 读取循环异常: ${e.message}\x1b[0m`); });
   } catch (e) {
     alert(`打开串口失败：${e.message}`);
   }
@@ -2000,23 +2020,25 @@ $('upload-file').onchange = async (e) => {
 };
 $('btn-sftp-download').onclick = async () => {
   if (!selectedSftpRow || selectedSftpRow.tabId !== activeTabId) { alert('请先选择一个文件。'); return; }
-  const { entry, tabId } = selectedSftpRow;
+  const { entry, tabId, dir } = selectedSftpRow;
   if (entry.attrs.mode & 0o040000) { alert('暂不支持直接下载目录。'); return; }
   const savePath = await api.saveFile(entry.filename);
   if (!savePath) return;
   try {
-    await api.sftpDownload(tabId, remotePath(entry.filename), savePath);
+    await api.sftpDownload(tabId, remotePath(entry.filename, dir), savePath);
     status(`已下载 ${entry.filename}`);
   } catch (err) { alert('下载失败：' + (err.message || String(err))); status('下载失败'); }
 };
 $('btn-sftp-delete').onclick = async () => {
   if (!selectedSftpRow || selectedSftpRow.tabId !== activeTabId) { alert('请先选择一个文件或目录。'); return; }
-  const { entry, tabId } = selectedSftpRow;
+  const { entry, tabId, dir } = selectedSftpRow;
   if (!confirm(`删除 ${entry.filename}？目录将被递归删除。`)) return;
   try {
-    await api.sftpDelete(tabId, remotePath(entry.filename), !!(entry.attrs.mode & 0o040000));
+    // 用选中时的目录拼路径，而不是当前 cwd——避免切换目录后误删同名文件
+    await api.sftpDelete(tabId, remotePath(entry.filename, dir), !!(entry.attrs.mode & 0o040000));
+    selectedSftpRow = null;
     const t = tabs.get(tabId);
-    if (t) loadSfptdirSafe(t, t.cwd);
+    if (t) loadSfptdirSafe(t, dir);
     status(`已删除 ${entry.filename}`);
   } catch (err) { alert('删除失败：' + (err.message || String(err))); }
 };

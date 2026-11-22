@@ -6,6 +6,9 @@
   'use strict';
 
   const safe = (v) => String(v == null ? '' : v).trim();
+  // INI 导出专用：清除控制字符（换行/回车/制表/NUL 等），避免字段值里的 \r\n
+  // 变成新行或新 section（如注入 [SSH] UserNxcPxpm=... 篡改认证方式）。
+  const iniSafe = (v) => safe(v).replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim();
   const PROTOCOLS = ['ssh', 'telnet', 'sftp', 'raw', 'rlogin', 'serial', 'local', 'ftp', 'rdp'];
 
   function protocolFrom(value) {
@@ -552,15 +555,15 @@
     const lines = [
       '[Connection]',
       'Name=' + safeName(session.name),
-      'Host=' + safe(session.host),
+      'Host=' + iniSafe(session.host),
       'Port=' + (parseInt(session.port, 10) || defaultPort(protocol)),
       'Protocol=' + protocolNumber(protocol),
       '',
       '[SSH]',
-      'User=' + safe(session.user),
+      'User=' + iniSafe(session.user),
       'AuthMethod=' + (session.auth === 'privatekey' ? 'PublicKey' : 'Password'),
       'Password=',
-      'KeyFile=' + safe(session.keyfile),
+      'KeyFile=' + iniSafe(session.keyfile),
       '',
       '[Display]',
       'TerminalType=xterm',
@@ -575,13 +578,13 @@
     const portHex = (parseInt(session.port, 10) || defaultPort(protocol)).toString(16).toUpperCase().padStart(8, '0');
     const lines = [
       '[S:' + safeName(session.name) + ']',
-      'S:"Hostname"=' + safe(session.host),
+      'S:"Hostname"=' + iniSafe(session.host),
       'D:"[' + protocolName(protocol) + '] Port"=' + portHex,
-      'S:"Username"=' + safe(session.user),
+      'S:"Username"=' + iniSafe(session.user),
       'S:"Protocol Name"=' + protocolName(protocol),
       'S:"Session Name"=' + safeName(session.name),
       'S:"[SSH2] Auth"=' + (session.auth === 'privatekey' ? 'PublicKey' : 'Password'),
-      (session.auth === 'privatekey' ? 'S:"[SSH2] Public Key File"=' + safe(session.keyfile) : ''),
+      (session.auth === 'privatekey' ? 'S:"[SSH2] Public Key File"=' + iniSafe(session.keyfile) : ''),
       'S:"Password V2"=',
       'D:"Session Password Saved"=00000000',
       'S:"Emulation Name"=Xterm',

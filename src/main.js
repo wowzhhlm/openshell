@@ -61,10 +61,20 @@ ensureOutputDirs();
 function readJson(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
 }
+/* 同步原子写：凭据 / known_hosts / 主密码校验串这类「读-改-写」数据必须同步落盘。
+   异步写会让多个 IPC handler 各自读到同一旧值再写回，后完成者覆盖先完成者造成丢失；
+   先写同目录临时文件再 rename（同分区原子替换），中途失败也不会破坏原文件。 */
 function writeJson(file, value) {
-  fsp.mkdir(path.dirname(file), { recursive: true })
-    .then(() => fsp.writeFile(file, JSON.stringify(value, null, 2), 'utf8'))
-    .catch(() => {});
+  const tmp = file + '.tmp-' + process.pid;
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify(value, null, 2), 'utf8');
+    fs.renameSync(tmp, file);
+    return true;
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch {}
+    return false;
+  }
 }
 function loadCreds() { return readJson(CRED_FILE(), {}); }
 function loadHosts() { return readJson(HOSTS_FILE(), {}); }
@@ -383,7 +393,9 @@ ipcMain.handle('vault:setMaster', async (_event, password) => {
   const pw = String(password || '');
   if (pw.length < 4) return { ok: false, error: '主密码至少 4 位' };
   const verifier = Vault.makeVerifier(pw);
-  writeJson(MASTER_FILE(), { verifier, updatedAt: new Date().toISOString() });
+  if (!writeJson(MASTER_FILE(), { verifier, updatedAt: new Date().toISOString() })) {
+    return { ok: false, error: '主密码写入失败，请检查磁盘空间或目录权限' };
+  }
   return { ok: true };
 });
 
@@ -420,14 +432,14 @@ ipcMain.handle('cred:save', async (_event, id, password, passphrase) => {
   if (passphrase) entry.passphrase = safeStorage.encryptString(String(passphrase)).toString('base64');
   if (Object.keys(entry).length === 0) delete creds[key];
   else creds[key] = entry;
-  writeJson(CRED_FILE(), creds);
+  if (!writeJson(CRED_FILE(), creds)) return { ok: false, error: '凭据写入失败，请检查磁盘空间或目录权限' };
   return { ok: true };
 });
 
 ipcMain.handle('cred:remove', async (_event, id) => {
   const creds = loadCreds();
   delete creds[String(id || '')];
-  writeJson(CRED_FILE(), creds);
+  if (!writeJson(CRED_FILE(), creds)) return { ok: false, error: '凭据删除失败，请检查磁盘空间或目录权限' };
   return { ok: true };
 });
 
@@ -520,7 +532,7 @@ ipcMain.handle('cred:importMany', async (_event, secrets) => {
     try { if (item.passphrase) entry.passphrase = safeStorage.encryptString(String(item.passphrase)).toString('base64'); } catch {}
     if (Object.keys(entry).length) { creds[id] = entry; count++; }
   });
-  writeJson(CRED_FILE(), creds);
+  if (!writeJson(CRED_FILE(), creds)) return { ok: false, error: '凭据导入写入失败，请检查磁盘空间或目录权限', count: 0 };
   return { ok: true, count };
 });
 
@@ -564,7 +576,13 @@ async function verifyHostKey(hostAndPort, hex) {
   });
   if (result.response !== 0) return false;
   hosts[hostAndPort] = hex;
-  writeJson(HOSTS_FILE(), hosts);
+  if (!writeJson(HOSTS_FILE(), hosts)) {
+    await dialog.showMessageBox(mainWindow, {
+      type: 'error', buttons: ['确定'], title: '主机指纹保存失败',
+      message: '无法把主机指纹写入 known_hosts.json（磁盘空间不足或目录只读）。为避免每次连接都重复确认，已拒绝本次连接。请检查文件路径后重试：\n\n' + HOSTS_FILE()
+    });
+    return false;
+  }
   return true;
 }
 
@@ -1288,6 +1306,10 @@ ipcMain.handle('rdp:launch', async (_event, session) => {
   };
 });
 
+/* 设备回显里代表命令被拒绝/出错的关键字（大小写不敏感）。
+   命中任意一个就不自动保存、并把结果判为失败，避免把错误配置写进设备。 */
+const DEPLOY_ERROR_PATTERN = /(?:^|\n)[^\n]* (?:%|Error:|Unknown command|Unrecognized command|Invalid input|Ambiguous command|Command not found|Wrong parameter|Syntax error|错误|无效|不匹配)/i;
+
 ipcMain.handle('net:deployConfig', async (_event, session, commands) => {
   // 复用 SSH 连接，把生成的交换机配置逐条下发（system-view 批量粘贴）
   const cfg = {
@@ -1301,28 +1323,66 @@ ipcMain.handle('net:deployConfig', async (_event, session, commands) => {
   };
   if (!cfg.host) return { ok: false, error: '目标交换机主机不能为空' };
   const text = Array.isArray(commands) ? commands.join('\n') : String(commands || '');
+  if (!text.trim()) return { ok: false, error: '没有可下发的命令' };
   return await new Promise((resolve) => {
     const conn = new Client();
     const logs = [];
+    let settled = false;
+    let timer = null;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      if (timer) { clearTimeout(timer); timer = null; }
+      try { conn.end(); } catch {}
+      resolve(result);
+    };
     conn.on('ready', () => {
+      timer = setTimeout(() => finish({ ok: false, error: '下发超时：设备未在 12 秒内响应，请检查命令是否被设备接受', logs, output: '' }), 12000);
       conn.shell((err, stream) => {
-        if (err) { conn.end(); return resolve({ ok: false, error: err.message, logs }); }
+        if (err) { finish({ ok: false, error: '打开设备 Shell 失败：' + err.message, logs }); return; }
         let buf = '';
         stream.on('data', (d) => { buf += decodeTextBuffer(d); });
         stream.stderr.on('data', (d) => { buf += decodeTextBuffer(d); });
+        stream.on('close', () => {
+          // 流被设备提前关闭：若尚未 settle，视为失败（命令可能未下发完）
+          if (!settled) finish({ ok: false, error: '设备连接在配置完成前关闭', logs, output: buf.slice(-4000) });
+        });
+        stream.on('error', (e) => finish({ ok: false, error: '设备流错误：' + e.message, logs, output: buf.slice(-4000) }));
         setTimeout(() => {
-          stream.write(text + '\nreturn\nsave\ny\n');
+          let wrote = true;
+          try { stream.write(text + '\nreturn\n'); logs.push('已下发 ' + text.split('\n').length + ' 条命令'); }
+          catch (e) { wrote = false; finish({ ok: false, error: '写入设备失败：' + e.message, logs }); }
+          if (!wrote) return;
+          // 等待设备回显后再判定成败；无错误才自动保存（配合界面的二次确认）
           setTimeout(() => {
+            if (settled) return;
             const out = buf.slice(-4000);
-            stream.end('exit\n');
-            conn.end();
-            resolve({ ok: true, output: out, logs });
-          }, 3500);
+            const hasError = DEPLOY_ERROR_PATTERN.test(buf);
+            if (hasError) {
+              finish({ ok: false, error: '设备返回错误，已中止且未保存。请检查下方回显：\n' + out, logs, output: out });
+              return;
+            }
+            try {
+              stream.write('save\ny\n');
+              logs.push('回显无错误，已发送 save 保存');
+            } catch (e) {
+              finish({ ok: false, error: '配置已下发但保存命令写入失败：' + e.message, logs, output: out });
+              return;
+            }
+            // 给 save 一点回显时间后收尾
+            setTimeout(() => {
+              if (settled) return;
+              finish({ ok: true, output: buf.slice(-4000), logs, saved: true });
+            }, 1500);
+          }, 4000);
         }, 500);
       });
     });
-    conn.on('error', (e) => resolve({ ok: false, error: e.message, logs }));
-    try { conn.connect(cfg); } catch (e) { resolve({ ok: false, error: e.message, logs }); }
+    conn.on('close', () => {
+      if (!settled) finish({ ok: false, error: 'SSH 连接在配置完成前关闭', logs });
+    });
+    conn.on('error', (e) => finish({ ok: false, error: e.message, logs }));
+    try { conn.connect(cfg); } catch (e) { finish({ ok: false, error: e.message, logs }); }
   });
 });
 
