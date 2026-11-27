@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self';" />
-  <title>openshell 2.2 · 多协议终端与网络拓扑配置工具</title>
+  <title>openshell 2.3 · 多协议终端与网络拓扑配置工具</title>
   <link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -73,8 +73,8 @@
             <button data-action="theme-dark">深空蓝主题（默认）</button>
             <button data-action="theme-light">浅色主题</button>
             <button data-action="theme-solarized">Solarized 主题</button>
-            <hr />
-            <button data-action="font-larger">放大字体</button>
+          <hr />
+          <button data-action="font-larger">放大字体</button>
             <button data-action="font-smaller">缩小字体</button>
           </div>
         </div>
@@ -116,12 +116,15 @@
         </div>
       </aside>
 
+      <!-- 会话栏与工作区的分界线按钮：点击隐藏侧栏，再点显示；隐藏后按钮仍在最左侧 -->
+      <div id="sidebar-handle" class="sidebar-handle" role="button" tabindex="0" title="点击隐藏会话栏，再点显示"><span>‹</span></div>
+
       <main class="main">
         <div id="tabbar" class="tabbar"></div>
         <div class="workspace">
           <div id="terminal-host" class="terminal-host">
             <div id="empty-state" class="empty-state">
-              <h2>openshell 2.2</h2>
+              <h2>openshell 2.3</h2>
               <p>从左侧选择会话，或点击“新建会话”开始连接。</p>
               <p class="muted">支持 SSH、Telnet、RLOGIN、SFTP、FTP、RDP、串口、本地终端与原始 TCP。</p>
               <p class="muted">内置网络拓扑绘制、交换机配置自动生成、Linux 命令查询。</p>
@@ -146,7 +149,7 @@
         </div>
         <footer class="statusbar">
           <span id="status-left">就绪</span>
-          <span id="status-right">openshell 2.2 · MIT · 输出目录 D:\openshell</span>
+          <span id="status-right">openshell 2.3 · MIT · 输出目录 D:\openshell</span>
         </footer>
       </main>
     </div>
@@ -445,7 +448,7 @@
       <p class="muted">按公开产品文档与常见配置格式整理，仅供选型参考，不代表逐版本精确核对。</p>
       <div class="compare-scroll">
         <table class="compare-table">
-          <thead><tr><th>功能类别</th><th>OpenShell 2.2</th><th>Xshell 8</th><th>SecureCRT 9</th></tr></thead>
+          <thead><tr><th>功能类别</th><th>OpenShell 2.3</th><th>Xshell 8</th><th>SecureCRT 9</th></tr></thead>
           <tbody>
             <tr><td>SSH 终端</td><td class="yes">支持（密码 / 私钥）</td><td class="yes">支持</td><td class="yes">支持</td></tr>
             <tr><td>Telnet</td><td class="yes">支持（自动登录可选）</td><td class="yes">支持</td><td class="yes">支持</td></tr>
@@ -487,7 +490,7 @@
         <label class="check"><input id="s-copyonselect" type="checkbox" /> 鼠标选中即复制</label>
         <label class="check"><input id="s-logdefault" type="checkbox" /> 新建会话默认启用连接日志</label>
       </div>
-      <p class="muted">终端操作：右键菜单可复制/粘贴/全选/重连；快捷键 Ctrl+Shift+C 复制、Ctrl+Shift+V 粘贴、Ctrl+Shift+A 全选。</p>
+      <p class="muted">终端操作：在终端区域或标签页上右键菜单可复制/粘贴/全选/重连；快捷键 Ctrl+Shift+C 复制、Ctrl+Shift+V 粘贴、Ctrl+Shift+A 全选。会话栏与工作区分界线上的按钮可隐藏 / 显示会话栏；右侧滚动条常驻，可随时向下拖动查看最新输出，无需 clear 清屏。</p>
       <div class="modal-foot"><span class="spacer"></span><button id="btn-settings-save" class="primary">保存</button></div>
     </div>
   </div>

@@ -12,6 +12,7 @@
 | AntV G6 | 4.8.x，`vendor/g6.min.js`（本地化，原 CDN `@antv/g6@4.8.24`） | 拓扑画布绘制 | MIT | ✅ 可分发；保留文件内版权头 |
 | net-topo-cmd-generator-web | `bobhe2016/net-topo-cmd-generator-web`，`js/*.js`、`js/templates/*.js`、`css/style.css`、`index.html` | 拓扑分析与多厂商 CLI 模板 | ⚠️ **见第 2 节** | ⚠️ 待补授权 |
 | Electron / xterm.js / ssh2 | 见根目录 README 开源组件表 | 宿主 / 终端 / SSH | MIT | ✅ |
+| node-pty | 1.1.0，npm 官方包（`node-pty`） | 本地终端 ConPTY（UTF-8 中文 / 逐字回显 / 信号处理） | MIT | ✅ 可分发；预编译原生模块随包解包 |
 | smart-config.js / smart-panel.js / preload.js | **本项目自研** | 智能体检、IP 规划、命令解释、批量导出、文件写入 | MIT（随本项目） | ✅ 不含第三方代码 |
 
 ---

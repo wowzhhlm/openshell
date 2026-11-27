@@ -47,6 +47,8 @@ const SEND_CHANNELS = [
   'ssh:resize',
   'ssh:disconnect',
   'local:write',
+  'local:resize',
+  'local:disconnect',
   'ftp:close',
   'log:write',
   'log:end'
@@ -97,7 +99,7 @@ contextBridge.exposeInMainWorld('openshell', {
 
   sshConnect: (tabId, session) => invoke('ssh:connect', tabId, session),
   telnetConnect: (tabId, session) => invoke('telnet:connect', tabId, session),
-  localSpawn: (tabId, session) => invoke('local:spawn', tabId, session),
+  localSpawn: (tabId, session, size) => invoke('local:spawn', tabId, session, size),
   rdpLaunch: (session) => invoke('rdp:launch', session),
   listSerialPorts: () => invoke('serial:listPorts'),
   ftpConnect: (tabId, session) => invoke('ftp:connect', tabId, session),
@@ -119,6 +121,8 @@ contextBridge.exposeInMainWorld('openshell', {
   sshResize: (tabId, cols, rows) => send('ssh:resize', tabId, cols, rows),
   sshDisconnect: (tabId) => send('ssh:disconnect', tabId),
   localWrite: (tabId, data) => send('local:write', tabId, data),
+  localResize: (tabId, cols, rows) => send('local:resize', tabId, cols, rows),
+  localDisconnect: (tabId) => send('local:disconnect', tabId),
   // 会话日志：主进程统一落盘；串口（Web Serial）数据在渲染层，需主动转发
   logWrite: (tabId, text, meta) => send('log:write', tabId, text, meta),
   logEnd: (tabId) => send('log:end', tabId),

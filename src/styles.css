@@ -119,6 +119,21 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
   width: 260px; flex: 0 0 260px; background: var(--panel);
   border-right: 1px solid var(--border); display: flex; flex-direction: column;
 }
+/* 专注模式：隐藏左侧会话栏，终端区自动占满宽度 */
+.app.sidebar-hidden .sidebar { display: none; }
+/* 分界线切换按钮：隐藏后仍留在最左侧，点击即可恢复 */
+.sidebar-handle {
+  flex: 0 0 12px; width: 12px; position: relative; z-index: 6;
+  background: var(--panel-2); border-right: 1px solid var(--border); cursor: pointer;
+}
+.sidebar-handle span {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: 20px; height: 36px; line-height: 34px; border-radius: 10px;
+  background: var(--panel); border: 1px solid var(--border);
+  color: var(--muted); font-size: 14px; text-align: center;
+}
+.sidebar-handle:hover span { color: var(--accent); border-color: var(--accent); }
+.app.sidebar-hidden .sidebar-handle span { transform: translate(-50%, -50%) rotate(180deg); }
 .sidebar-title {
   display: flex; align-items: center; gap: 6px; padding: 12px;
   font-weight: 600; border-bottom: 1px solid var(--border);
@@ -166,8 +181,43 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .tab .tab-close { border: 0; background: transparent; padding: 0 3px; color: var(--muted); }
 .workspace { flex: 1; display: flex; min-height: 0; position: relative; }
 .terminal-host { flex: 1; min-width: 0; position: relative; background: #0b0f14; overflow: hidden; }
-.terminal-slot { position: absolute; inset: 0; display: none; padding: 8px; }
+/* 终端槽位：用 inset 留白代替 padding。FitAddon 读取的是父元素 computed height
+   （box-sizing:border-box 时为含 padding 的边框盒高度），若槽位用 padding 留白，
+   算出的行数会多占 8px，写满一屏时最后一行会压到状态栏边框。 */
+.terminal-slot { position: absolute; inset: 8px; display: none; }
 .terminal-slot.active { display: block; }
+/* 终端垂直滚动条常驻：xterm 6 使用自绘滚动条（.scrollbar.vertical > .slider），
+   闲置时默认会淡出；这里强制常驻并显示滑块，可一直向下拖动回到最新输出，
+   也可随时上翻历史，无需反复执行 clear 清屏。 */
+.xterm .xterm-viewport { overflow-y: scroll !important; }
+.xterm .xterm-scrollable-element > .scrollbar.vertical,
+.xterm .xterm-scrollable-element > .scrollbar.vertical.invisible,
+.xterm .xterm-scrollable-element > .scrollbar.vertical.invisible.fade {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  transition: none !important;
+  background: var(--panel-2) !important;
+}
+.xterm .xterm-scrollable-element > .scrollbar.vertical > .slider {
+  left: 2px !important;
+  width: 10px !important;
+  border-radius: 6px;
+  background: var(--accent) !important;
+}
+.xterm .xterm-scrollable-element > .scrollbar.vertical > .slider:hover,
+.xterm .xterm-scrollable-element > .scrollbar.vertical > .slider.active {
+  background: var(--accent-hover) !important;
+}
+/* 滚动条上下箭头常驻：点一下滚动一行，按住不放连续滚动 */
+.xterm .xterm-scrollable-element > .scrollbar.vertical > .xterm-scroll-arrow {
+  position: absolute; left: 0; z-index: 3;
+  width: 14px; height: 15px; padding: 0; border: 0;
+  background: var(--panel-2); color: var(--muted);
+  font-size: 9px; line-height: 15px; text-align: center; cursor: pointer;
+}
+.xterm .xterm-scrollable-element > .scrollbar.vertical > .xterm-scroll-arrow.up { top: 0; }
+.xterm .xterm-scrollable-element > .scrollbar.vertical > .xterm-scroll-arrow.down { bottom: 0; }
+.xterm .xterm-scrollable-element > .scrollbar.vertical > .xterm-scroll-arrow:hover { color: var(--accent); }
 .empty-state {
   position: absolute; inset: 0; display: grid; place-content: center;
   text-align: center; color: #cbd5e1; pointer-events: none;

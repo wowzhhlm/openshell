@@ -538,6 +538,54 @@ function terminalTheme(name) {
   if (name === 'solarized') return { background: '#002b36', foreground: '#eee8d5', cursor: '#2aa198', selectionBackground: '#586e75' };
   return { background: '#070d17', foreground: '#cbd5e1', cursor: '#38bdf8', selectionBackground: '#1e3a5f' };
 }
+/* 在 xterm 自绘滚动条上追加常驻的 ▲/▼ 按钮。
+   ▲：向上翻看历史（一次一行，可按住连续）。
+   ▼：向下翻屏——视口下方还有已有内容时先向下看；已到最新内容后，
+      把当前屏幕内容整体上移一屏（写入空行推入 scrollback），从而无论
+      工作区写了多少行，都能持续向下翻屏、保持屏幕干净，且旧内容仍可上翻。
+      写入的空行只作用于本地终端渲染，不会发送给 SSH / 本地 Shell。 */
+function addScrollArrows(tab) {
+  const sb = tab.slot.querySelector('.xterm .scrollbar.vertical');
+  if (!sb || sb.querySelector('.xterm-scroll-arrow')) return;
+  const make = (dir) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'xterm-scroll-arrow ' + dir;
+    btn.textContent = dir === 'up' ? '▲' : '▼';
+    btn.title = dir === 'up'
+      ? '向上滚动一行（可按住连续滚动）'
+      : '向下翻屏：把屏幕内容上移，旧内容可上翻查看（可按住连续翻屏）';
+    let timer = null;
+    const step = () => {
+      try {
+        const term = tab.term;
+        if (dir === 'up') { term.scrollLines(-1); return; }
+        const b = term.buffer.active;
+        const remaining = b.baseY - b.viewportY;
+        if (remaining > 0) {
+          // 下方还有已有内容：一次向下翻一屏（最多到最新）
+          term.scrollLines(Math.min(Math.max(1, term.rows), remaining));
+        } else {
+          // 已到最新内容：把当前屏幕内容整体上移一屏，旧内容进入 scrollback
+          term.write('\r\n'.repeat(Math.max(1, term.rows)));
+        }
+      } catch {}
+    };
+    btn.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      step();
+      timer = setInterval(step, dir === 'up' ? 90 : 180);
+    });
+    const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
+    btn.addEventListener('mouseup', stop);
+    btn.addEventListener('mouseleave', stop);
+    btn.addEventListener('click', (e) => e.stopPropagation());
+    return btn;
+  };
+  sb.appendChild(make('up'));
+  sb.appendChild(make('down'));
+}
+
 function makeTerminal(tab) {
   const term = new Terminal({
     fontSize: getPrefs().fontSize || 14,
@@ -550,9 +598,11 @@ function makeTerminal(tab) {
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.open(tab.slot);
-  setTimeout(() => { try { fit.fit(); } catch {} }, 30);
+  addScrollArrows(tab);
+  setTimeout(() => { addScrollArrows(tab); try { fit.fit(); } catch {} }, 30);
   term.onResize(({ rows, cols }) => {
     if (tab.type === 'ssh') api.sshResize(tab.id, cols, rows);
+    else if (tab.type === 'local') api.localResize(tab.id, cols, rows);
   });
   tab.term = term;
   tab.fit = fit;
@@ -646,6 +696,22 @@ function createTab(name, type = 'ssh') {
   closeBtn.onclick = (e) => { e.stopPropagation(); closeTab(id); };
   tabEl.append(label, closeBtn);
   tabEl.onclick = () => activateTab(id);
+  // 标签页本身也支持右键：连接失败后提示“在本标签右键重新连接”，
+  // 此前只给 term.element 绑定了右键，点到标签栏没有任何反应。
+  tabEl.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    api.setContextGuard(true);
+    setTimeout(() => api.setContextGuard(false), 1000);
+    activateTab(id);
+    const menu = $('term-context-menu');
+    menu.dataset.tabId = id;
+    menu.dataset.source = 'tab';
+    const hasSel = !!(tab.term && tab.term.getSelection());
+    const copyBtn = menu.querySelector('[data-action="copy"]');
+    if (copyBtn) copyBtn.style.opacity = hasSel ? '1' : '0.5';
+    showTermMenu(e.clientX, e.clientY);
+  });
   $('tabbar').appendChild(tabEl);
   tab.el = tabEl;
 
@@ -668,6 +734,8 @@ async function closeTab(id) {
   const t = tabs.get(id);
   if (!t) return;
   if (t.type === 'ssh') api.sshDisconnect(t.id);
+  // 本地终端跑在 ConPTY 中，关闭标签必须一并结束子进程，否则会残留 cmd.exe
+  if (t.type === 'local') api.localDisconnect(t.id);
   try { api.logEnd(t.id); } catch {}
   if (t.onDataDisposable) { try { t.onDataDisposable.dispose(); } catch {} }
   // 串口：先 cancel 读循环（唤醒永久 pending 的 read()），释放锁后再 close，
@@ -855,7 +923,7 @@ async function connectIntoTab(tab, session, protocol) {
     term.writeln(`${cyan}◆ 第 ${tab.attempts} 次连接尝试${reset} ${dim}${new Date().toLocaleTimeString()}${reset}`);
     term.writeln('\x1b[90m────────────────────────────────────────\x1b[0m');
   } else {
-    let ver = '2.2';
+    let ver = '2.3';
     try { ver = await api.appVersion(); } catch (_) {}
     term.writeln(`${cyan}OpenShell ${ver}${reset} · ${protocol.toUpperCase()}`);
     term.writeln('Copyright (c) 2026 OpenShell contributors. All rights reserved.');
@@ -882,7 +950,7 @@ async function connectIntoTab(tab, session, protocol) {
       tab.connState = 'failed';
       refreshSessionOps();
       // 错误信息已由主进程通过 ssh:error 事件写入终端，这里只补充排查提示
-      term.writeln('\x1b[33m可在本标签右键选择“重新连接”，或从左侧会话列表再次连接（历史错误信息会保留）。\x1b[0m');
+      term.writeln('\x1b[33m可在终端区域或标签页右键选择“重新连接”，或从左侧会话列表再次连接（历史错误信息会保留）。\x1b[0m');
       status('连接失败');
       return;
     }
@@ -899,7 +967,7 @@ async function connectIntoTab(tab, session, protocol) {
     refreshSessionOps();
     // IPC 层异常时才在此写错误（主进程的 ssh:error 不会重复这条）
     term.writeln('\x1b[31m[连接失败] ' + String(e && e.message ? e.message : e) + '\x1b[0m');
-    term.writeln('\x1b[33m可在本标签右键选择“重新连接”，或从左侧会话列表再次连接（历史错误信息会保留）。\x1b[0m');
+    term.writeln('\x1b[33m可在终端区域或标签页右键选择“重新连接”，或从左侧会话列表再次连接（历史错误信息会保留）。\x1b[0m');
     status('连接失败');
   }
 }
@@ -908,11 +976,50 @@ async function connectIntoTab(tab, session, protocol) {
 async function reconnectTab(tab, session) {
   if (!tab || !tabs.has(tab.id)) return;
   const base = session || tab.session || {};
-  const protocol = Fmt.normalizeProtocol(base.protocol);
+  const protocol = Fmt.normalizeProtocol(base.protocol || tab.protocol);
+  // 这些协议不走 ssh/telnet 通道，也不在当前标签内重连；明确提示，避免误用 SSH 通道
+  if (['local', 'serial', 'rdp'].includes(protocol)) {
+    status('该协议请从左侧会话列表重新连接');
+    return;
+  }
   // 重连同样遵守「先输入密码 → 再问是否保存」，已保存的凭据则直接跳过
   const prepared = await ensureCredentialBeforeConnect(base, protocol);
   if (prepared === null) { status('已取消重新连接'); return; }
-  // 停止旧数据监听，断开旧连接；但不清屏，保留之前的错误信息
+
+  const term = tab.term;
+  const banner = () => {
+    tab.attempts = (tab.attempts || 0) + 1;
+    term.writeln('');
+    term.writeln('\x1b[90m────────────────────────────────────────\x1b[0m');
+    term.writeln(`${'\x1b[36m'}◆ 第 ${tab.attempts} 次连接尝试${'\x1b[0m'} ${'\x1b[2m'}${new Date().toLocaleTimeString()}${'\x1b[0m'}`);
+    term.writeln('\x1b[90m────────────────────────────────────────\x1b[0m');
+  };
+
+  // FTP 使用独立的 ftp:connect / ftp:close 通道，不能直接套用 connectIntoTab
+  if (protocol === 'ftp') {
+    if (tab.onDataDisposable) { try { tab.onDataDisposable.dispose(); } catch {} tab.onDataDisposable = null; }
+    try { api.ftpClose(tab.id); } catch {}
+    tab.connState = 'connecting';
+    tab.session = stripInlineCreds(prepared);
+    tab.sessionKey = prepared.id || `ftp|${prepared.host}|${prepared.port}|${prepared.user}`;
+    banner();
+    status(`正在重新连接 FTP ${prepared.host}`);
+    try {
+      await api.ftpConnect(tab.id, { ...prepared, protocol: 'ftp' });
+      tab.connState = 'connected';
+      term.writeln('\x1b[32mFTP 已连接。点击工具栏“文件”查看远程目录。\x1b[0m');
+      status('连接成功');
+    } catch (e) {
+      tab.connState = 'failed';
+      term.writeln('\x1b[31m[连接失败] ' + String(e && e.message ? e.message : e) + '\x1b[0m');
+      term.writeln('\x1b[33m可在终端区域或标签页右键选择“重新连接”，或从左侧会话列表再次连接（历史错误信息会保留）。\x1b[0m');
+      status('连接失败');
+    }
+    refreshSessionOps();
+    return;
+  }
+
+  // SSH / Telnet / RLOGIN / Raw / SFTP：停止旧监听、断开旧连接，但不清屏
   if (tab.onDataDisposable) { try { tab.onDataDisposable.dispose(); } catch {} tab.onDataDisposable = null; }
   try { api.sshDisconnect(tab.id); } catch {}
   await connectIntoTab(tab, prepared, protocol);
@@ -1004,7 +1111,11 @@ async function connectSession(session) {
         api.logWrite(tab.id, data, { session: tab.session, logging: session.logging });
       }
     });
-    try { await api.localSpawn(tab.id, session); tab.connState = 'connected'; }
+    try {
+      await api.localSpawn(tab.id, session, { cols: term.cols, rows: term.rows });
+      tab.connState = 'connected';
+      setTimeout(() => { try { term.focus(); } catch {} }, 30);
+    }
     catch (e) { tab.connState = 'failed'; term.writeln('\x1b[31m[启动失败] ' + String(e && e.message ? e.message : e) + '\x1b[0m'); status('启动失败'); }
     refreshSessionOps();
     return;
@@ -1027,7 +1138,7 @@ async function connectSession(session) {
     } catch (e) {
       tab.connState = 'failed';
       term.writeln('\x1b[31m[连接失败] ' + String(e && e.message ? e.message : e) + '\x1b[0m');
-      term.writeln('\x1b[33m可在本标签右键选择“重新连接”重试。\x1b[0m');
+      term.writeln('\x1b[33m可在终端区域或标签页右键选择“重新连接”重试。\x1b[0m');
       status('连接失败');
     }
     refreshSessionOps();
@@ -1233,6 +1344,25 @@ function applyPrefs() {
     setTimeout(() => { try { t.fit.fit(); } catch {} }, 10);
   });
 }
+
+/* ---------------- 专注模式：左侧会话栏折叠 ---------------- */
+function applySidebar() {
+  const hidden = !!getPrefs().sidebarHidden;
+  const app = document.querySelector('.app');
+  if (app) app.classList.toggle('sidebar-hidden', hidden);
+  const handle = $('sidebar-handle');
+  if (handle) handle.title = (hidden ? '点击显示会话栏' : '点击隐藏会话栏');
+  // 宽度变化后重新计算终端行列，避免右侧留白或末行溢出
+  setTimeout(() => { tabs.forEach((t) => { try { t.fit.fit(); } catch {} }); }, 60);
+}
+function toggleSidebar() {
+  const p = getPrefs();
+  p.sidebarHidden = !p.sidebarHidden;
+  saveJSON(PREFS_KEY, p);
+  applySidebar();
+  status(p.sidebarHidden ? '已隐藏会话栏，Ctrl+Alt+B 可恢复' : '已显示会话栏');
+}
+
 function openSettings() {
   const p = getPrefs();
   $('s-theme').value = p.theme;
@@ -1750,8 +1880,9 @@ document.addEventListener('contextmenu', (e) => {
   if (!e.target.closest('.session-item') && !e.target.closest('#context-menu')) {
     $('context-menu').classList.add('hidden');
   }
-  // 终端右键菜单：点击非菜单、非终端区域时关闭
-  if (!e.target.closest('#term-context-menu') && !e.target.closest('.xterm')) {
+  // 终端右键菜单：点击非菜单、非终端、非标签页区域时关闭。
+  // 标签页右键复用同一菜单，因此这里必须排除 .tab，否则菜单刚弹出就被关掉。
+  if (!e.target.closest('#term-context-menu') && !e.target.closest('.xterm') && !e.target.closest('.tab')) {
     $('term-context-menu').classList.add('hidden');
   }
 });
@@ -1770,7 +1901,7 @@ document.querySelectorAll('#term-context-menu button[data-action]').forEach((btn
     else if (action === 'reconnect') {
       const s = tab.session;
       if (s) reconnectTab(tab, s);
-      else { closeTab(tab.id); alert('该标签没有关联会话，请从左侧会话列表重新连接。'); }
+      else status('该标签没有关联会话，请从左侧会话列表重新连接。');
     }
   };
 });
@@ -1917,7 +2048,7 @@ const menuActions = {
   'font-larger': () => { const p = getPrefs(); p.fontSize = Math.min(24, (p.fontSize || 14) + 1); saveJSON(PREFS_KEY, p); applyPrefs(); },
   'font-smaller': () => { const p = getPrefs(); p.fontSize = Math.max(10, (p.fontSize || 14) - 1); saveJSON(PREFS_KEY, p); applyPrefs(); },
   'about': async () => {
-    let ver = '2.2';
+    let ver = '2.3';
     try { ver = await api.appVersion(); } catch (_) {}
     const mode = outputPaths.portable ? '免安装模式（数据随程序目录）' : '标准模式';
     alert(`openshell ${ver}\n开源 · 多协议 · 无注册 · 无有效期\n\n运行模式：${mode}\n默认输出目录：\n${outputPaths.root}\n\n许可证：MIT`);
@@ -1942,6 +2073,17 @@ document.querySelectorAll('.menu-direct[data-action]').forEach((btn) => {
 });
 
 function bind(id, handler) { const el = $(id); if (el) el.onclick = handler; }
+// 分界线按钮：点击隐藏 / 显示侧栏；隐藏后按钮仍在最左侧可再次点击
+bind('sidebar-handle', toggleSidebar);
+// Ctrl+Alt+B：备用快捷键；避开终端常用的 Ctrl+B，不干扰 Shell 快捷键
+document.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey && e.altKey && !e.metaKey)) return;
+  if ((e.key || '').toLowerCase() !== 'b') return;
+  const tag = (e.target && e.target.tagName) || '';
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
+  e.preventDefault();
+  toggleSidebar();
+});
 bind('btn-settings', openSettings);
 $('btn-settings-save').onclick = () => {
   saveJSON(PREFS_KEY, {
@@ -1949,7 +2091,8 @@ $('btn-settings-save').onclick = () => {
     fontSize: Math.min(24, Math.max(10, Number($('s-fontsize').value) || 14)),
     scrollback: Math.min(50000, Math.max(1000, Number($('s-scrollback').value) || 5000)),
     copyOnSelect: $('s-copyonselect') ? $('s-copyonselect').checked : false,
-    loggingDefault: $('s-logdefault') ? $('s-logdefault').checked : false
+    loggingDefault: $('s-logdefault') ? $('s-logdefault').checked : false,
+    sidebarHidden: !!getPrefs().sidebarHidden
   });
   applyPrefs();
   $('settings-modal').classList.add('hidden');
@@ -2235,12 +2378,13 @@ if (!api || !Fmt || !Terminal || !FitAddon) {
         outputPaths = d;
         if ($('be-dir') && !$('be-dir').value) $('be-dir').value = d.exports;
         const sr = $('status-right');
-        if (sr) sr.textContent = 'openshell 2.2 · MIT · ' + (d.portable ? '免安装模式 · 数据目录 ' + d.root : '输出目录 ' + d.root);
+        if (sr) sr.textContent = 'openshell 2.3 · MIT · ' + (d.portable ? '免安装模式 · 数据目录 ' + d.root : '输出目录 ' + d.root);
       }
     }).catch(() => {});
   }
   renderSessions();
   applyPrefs();
+  applySidebar();
   // 会话参数编辑：常规 / 串口 / RLOGIN / RDP / 保持活动 / 日志标签切换
   initSessionTabs();
   // 所有模态框（新建会话、设置、密码框等）支持按住标题栏拖动

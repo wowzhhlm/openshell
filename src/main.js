@@ -5,6 +5,11 @@ const path = require('path');
 const net = require('net');
 const os = require('os');
 const { spawn, execFileSync } = require('child_process');
+// 本地终端使用 ConPTY：Windows 控制台的逐字回显、方向键、Ctrl+C、中文 UTF-8
+// 都只有真终端（pty）才能正确处理。旧实现用 spawn + 管道，表现为中文乱码且
+// 键入无回显，误以为“无法输入”。node-pty 提供 N-API 预编译，无需本机编译器。
+let PTY = null;
+try { PTY = require('node-pty'); } catch (e) { console.error('[openshell] node-pty 加载失败:', e.message); }
 const { Client } = require('ssh2');
 const SSH_CONST = require('ssh2/lib/protocol/constants');
 const Vault = require('./vault');
@@ -215,7 +220,7 @@ function createWindow() {
     height: 900,
     minWidth: 960,
     minHeight: 640,
-    title: 'openshell 2.2 - 多协议终端与网络拓扑配置工具',
+    title: 'openshell 2.3 - 多协议终端与网络拓扑配置工具',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
@@ -247,7 +252,7 @@ function decodeTextBuffer(buf) {
 }
 
 /* ---------------- 窗口与对话框 ---------------- */
-ipcMain.handle('app:version', () => '2.2');
+ipcMain.handle('app:version', () => '2.3');
 ipcMain.handle('app:outputDirs', () => ({
   root: OUTPUT_ROOT, exports: EXPORT_DIR, downloads: DOWNLOAD_DIR, reports: REPORT_DIR,
   logs: LOG_DIR, portable: PORTABLE_MODE, appDir: APP_DIR
@@ -644,6 +649,7 @@ function closeTabResources(tab) {
   if (tab.sftp) { try { tab.sftp.end(); } catch {} tab.sftp = null; }
   if (tab.ftp) { try { tab.ftp.close(); } catch {} tab.ftp = null; }
   if (tab.localChild) { try { tab.localChild.kill(); } catch {} tab.localChild = null; }
+  if (tab.localPty) { try { tab.localPty.kill(); } catch {} tab.localPty = null; }
   if (tab.stream) { try { tab.stream.end(); } catch {} tab.stream = null; }
   if (tab.conn) { try { tab.conn.end(); } catch {} tab.conn = null; }
   endLog(tab.id);
@@ -1094,36 +1100,58 @@ ipcMain.handle('topology:saveConfigPackage', async (_event, payload) => {
   return { ok: true, dir, written };
 });
 
-/* ---------------- 本地终端 (local) ---------------- */
-let localSeq = 0;
-ipcMain.handle('local:spawn', async (_event, tabId, session) => {
-  const shell = process.platform === 'win32' ? (process.env.ComSpec || 'cmd.exe') : '/bin/bash';
+/* ---------------- 本地终端 (local) ----------------
+   使用 ConPTY 而非普通管道：管道模式下的 cmd.exe 不会逐字回显，中文按 GBK
+   输出被 UTF-8 解码成乱码，方向键/Ctrl+C 也失效。ConPTY 输出本身就是 UTF-8，
+   直接转发给 xterm 即可，输入仍是 UTF-8，中文命令也能正确执行。 */
+ipcMain.handle('local:spawn', async (_event, tabId, session, size) => {
+  if (!PTY) throw new Error('本地终端组件未加载（缺少 node-pty），请重新解压完整程序');
+  const shell = process.platform === 'win32'
+    ? (process.env.ComSpec || path.join(process.env.WINDIR || 'C:\\Windows', 'System32', 'cmd.exe'))
+    : (process.env.SHELL || '/bin/bash');
+  const cols = Math.max(20, Number(size && size.cols) || 80);
+  const rows = Math.max(5, Number(size && size.rows) || 24);
   let child;
   try {
-    child = spawn(shell, [], { cwd: OUTPUT_ROOT, env: { ...process.env }, windowsHide: true });
+    child = PTY.spawn(shell, [], {
+      name: process.platform === 'win32' ? 'xterm-256color' : (process.env.TERM || 'xterm-256color'),
+      cols, rows, cwd: OUTPUT_ROOT, env: { ...process.env }
+    });
   } catch (e) { throw new Error('启动本地终端失败: ' + e.message); }
-  const id = 'local-' + (++localSeq);
+  if (tabs.has(tabId)) closeTabResources(tabs.get(tabId));
   const tab = {
-    id: tabId, localChild: child, forwardServers: [],
+    id: tabId, localPty: child, forwardServers: [],
     session: { ...stripInlineCreds(session || {}), protocol: 'local' }
   };
   tabs.set(tabId, tab);
-  child.stdout.on('data', (b) => send('ssh:data', tabId, decodeTextBuffer(b)));
-  child.stderr.on('data', (b) => send('ssh:data', tabId, decodeTextBuffer(b)));
-  child.on('close', (code) => {
-    send('ssh:data', tabId, `\r\n\x1b[2m[本地终端已退出，代码 ${code}]\x1b[0m\r\n`);
+  child.onData((data) => send('ssh:data', tabId, data));
+  child.onExit(({ exitCode }) => {
+    send('ssh:data', tabId, `\r\n\x1b[2m[本地终端已退出，代码 ${exitCode}]\x1b[0m\r\n`);
     send('ssh:close', tabId);
-    tabs.delete(tabId);
-    endLog(tabId);
+    if (tabs.get(tabId) === tab) { tabs.delete(tabId); endLog(tabId); }
   });
-  child.on('error', (e) => send('ssh:error', tabId, e.message));
-  send('ssh:progress', tabId, `本地终端已启动：${path.basename(shell)}`);
+  send('ssh:progress', tabId, `本地终端已启动：${path.basename(shell)}（UTF-8 终端）`);
   return { ok: true };
 });
 
 ipcMain.on('local:write', (_event, tabId, data) => {
   const tab = tabs.get(tabId);
-  if (tab && tab.localChild && tab.localChild.stdin) tab.localChild.stdin.write(data);
+  if (tab && tab.localPty) { try { tab.localPty.write(data); } catch {} }
+});
+
+ipcMain.on('local:resize', (_event, tabId, cols, rows) => {
+  const tab = tabs.get(tabId);
+  if (tab && tab.localPty) {
+    try { tab.localPty.resize(Math.max(20, Number(cols) || 80), Math.max(5, Number(rows) || 24)); } catch {}
+  }
+});
+
+ipcMain.on('local:disconnect', (_event, tabId) => {
+  const tab = tabs.get(tabId);
+  if (tab) {
+    if (tab.localPty) { try { tab.localPty.kill(); } catch {} tab.localPty = null; }
+    tabs.delete(tabId);
+  } else endLog(tabId);
 });
 
 /* ---------------- FTP 文件传输 ---------------- */

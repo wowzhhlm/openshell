@@ -1,10 +1,12 @@
-# openshell 2.2
+# openshell 2.3
 
 开源、轻量、无需注册且无有效期的**多协议终端客户端 + 网络拓扑配置工具**。
 
-`openshell 2.2` 是合并后的唯一正式版本，替代此前的 v1.4.x、OpenShell 网络版 v2.0.0 与 v2.1；旧版本项目文件均已清理。源码与生成结果统一位于 `D:\openshell\`，GitHub 仓库为 `wowzhhlm/openshell`。本项目为从零实现的干净房间（clean-room）客户端，不使用 Xshell / SecureCRT 的代码、签名、品牌资源或任何专有组件。
+`openshell 2.3` 是当前正式版本，由 v2.2 正常版本迭代而来（v2.2 又替代了更早的 v1.4.x、OpenShell 网络版 v2.0.0 与 v2.1）；旧版本项目文件均已清理。源码与完整产出统一位于 `D:\openshell\`，GitHub 仓库为 `wowzhhlm/openshell`。本项目为从零实现的干净房间（clean-room）客户端，不使用 Xshell / SecureCRT 的代码、签名、品牌资源或任何专有组件。
 
-**v2.2 命名变更**：分发包由「openshell 便携版」改名为 **「openshell 免安装」**（目录 `openshell-2.2-免安装`、压缩包 `openshell-2.2-免安装.zip`），程序内的「便携模式」统一改称「免安装模式」。
+**v2.3 迭代说明**：本版本在 v2.2 基础上完成上线前 Code Review 七项修复、两项界面问题修复、本地终端 ConPTY 重构，以及专注模式（会话栏折叠 + 滚动条常驻 + ▼ 持续向下翻屏）。分发包延续「openshell 免安装」命名（目录 `openshell-2.3-免安装`、压缩包 `openshell-2.3-免安装.zip`），程序内的「便携模式」统一称「免安装模式」。
+
+**v2.2 命名变更（历史）**：分发包由「openshell 便携版」改名为 **「openshell 免安装」**，程序内「便携模式」统一改称「免安装模式」。
 
 **v2.2 修订（本轮）**：
 - **RDP 连接修复**：改用绝对路径定位 `mstsc.exe`、等待进程真实启动结果并回报界面（此前 `spawn` 的 error 被静默吞掉、未验证就返回成功，日志还立即写「连接结束」，造成假成功 / 被误读为连接失败）；`.rdp` 改用 UTF-16LE + BOM、显式写 `host:port`、始终启用 CredSSP/NLA、允许填写用户名；界面新增一个只读标签记录启动结果，明确说明远程桌面在系统客户端独立窗口中显示。
@@ -21,6 +23,20 @@
 - **会话导出**：Xshell `.xsh` / SecureCRT `.ini` 导出统一净化字段中的控制字符，防止注入新 section 篡改认证方式。
 - 新增 `test-review-fixes.js`（9 项回归断言）并纳入 `npm test`；CDP 专项 11/11、原 29 项回归全部通过。
 
+**v2.2 界面问题修复（本轮）**：
+- **标签页右键重连失效**：此前只在 `term.element` 上绑定了右键，连接失败提示「在本标签右键重新连接」，但点到标签栏没有任何反应。现在标签页本身右键即可弹出同一菜单并重连；文档级隐藏逻辑已排除 `.tab`，避免菜单刚弹出就被关闭。重连按协议分派：SSH / Telnet / RLOGIN / Raw / SFTP 仍走原标签并保留历史错误；FTP 改走独立的 `ftp:connect` / `ftp:close` 通道；本地 / 串口 / RDP 明确提示从会话列表连接，不再误用 SSH 通道。无关联会话的标签也不再被直接关闭。
+- **终端末行压住下边框**：`.terminal-slot` 原先用 `padding: 8px` 留白，但 FitAddon 读取父元素 `computed height`（`box-sizing:border-box` 时为含 padding 的边框盒高度）且只减去 `.xterm` 自身 padding，导致行数多算一行；写满一屏时最后一行压到状态栏边框。改为 `inset: 8px` + 无 padding 后，实测 `xterm` 底部比终端容器底部高 10px 留白，43 行不再溢出。
+- 新增 `test-ui-fixes.js`（6 项回归断言）并纳入 `npm test`；CDP 实测确认标签右键菜单可见、菜单 `tabId` 正确、重连回调命中当前标签。
+
+**v2.2 本地终端修复（本轮）**：
+- **中文乱码 + 无法输入**：旧实现用 `spawn(cmd.exe)` + 管道，cmd 输出按 GBK 编码却被当 UTF-8 解码（显示为 `锛`/`˵` 等乱码），管道模式下 cmd 又不逐字回显，键入时屏幕无反应，看起来像“无法输入”。现在改用 **ConPTY（node-pty）**：输出本身就是 UTF-8，中文正常显示；逐字回显、退格、方向键、Tab 补全、Ctrl+C 与中文命令输入均可用；终端窗口缩放同步到 Shell，关闭标签会一并结束子进程。
+- 新增 `test-local-fixes.js` 并纳入 `npm test`；CDP 实测中文命令回显与执行通过，输出无替换字符。
+
+**v2.2 专注模式优化（本轮）**：
+- **左侧会话栏可隐藏**：仅在侧栏与工作区的**分界线上**保留一个切换按钮，点击隐藏、再点显示；隐藏后按钮仍在最左侧，可随时恢复。不新增顶部按钮、侧栏内按钮或菜单项。隐藏后终端自动占满宽度并重新适配行列，状态持久化到偏好设置。
+- **终端滚动条常驻 + ▼ 持续向下翻屏**：xterm 垂直滚动条强制常驻并显示自定义滑块，**顶部 ▲ / 底部 ▼ 箭头也常驻**。▲ 每次向上翻一行（可按住连续）；▼ 向下翻屏——视口下方还有内容时先向下看，到达最新内容后会把当前屏幕内容整体上移一屏，因此**无论工作区写了多少行都能一直向下翻屏**，屏幕保持干净、无需执行 `clear`。被上移的内容进入回滚缓冲区，随时可用 ▲ 翻回查看；写入的空行只影响本地渲染，不会发给远端 Shell。
+- 新增 `test-focus-ui-fixes.js` 并纳入 `npm test`；CDP 实测：分界线按钮隐藏后列数 147→181、滚动条 `overflow-y: scroll` 且可拖动、状态重启后保持。
+
 ## 核心功能
 
 ### 1. 九种协议终端
@@ -31,7 +47,7 @@
 - **FTP**：传统文件传输（端口 21，被动模式，列目录 / 上传 / 下载 / 删除）
 - **RDP**：Windows 远程桌面图形协议，按会话参数生成 `.rdp` 配置后一键调用系统"远程桌面连接"，并真实回报启动结果（可填写用户名，密码由系统窗口输入）
 - **Serial 串口**：基于 Web Serial API，端口号从**系统真实 COM 口**下拉选择（无设备则无可选项），**波特率 / 数据位 / 停止位 / 奇偶校验 / 流控制均可配**；选择 serial 时主机与端口输入框自动置灰
-- **Local 本地终端**：在本机启动系统 Shell（Windows cmd）
+- **Local 本地终端**：基于 ConPTY 在本机启动系统 Shell（Windows cmd），中文 UTF-8、逐字回显、方向键 / 退格 / Ctrl+C 可用，关闭标签自动结束子进程
 - **Raw 原始 TCP**：裸连接字符透传
 
 ### 2. 主密码保险库（密码导出 / 导入）
@@ -119,7 +135,7 @@
 - 输出目录：`D:\openshell\导出`、`下载`、`报告`、`日志`（会话连接日志）、`配置`（临时 .rdp 文件）
 - 拓扑配置包：`D:\openshell\导出\配置包_<时间>\`（每台设备一个 `.cfg` + 合并包 + `清单.txt`）
 - 调研文档：`D:\openshell\报告\拓扑引擎评估与升级方案.md`
-- 免安装模式：程序目录存在 `portable.txt` 时，数据写入程序同级的 `openshell数据\`，整套目录复制到 U 盘即可换机使用（分发目录 `openshell-2.2-免安装`、压缩包 `openshell-2.2-免安装.zip`）。
+- 免安装模式：程序目录存在 `portable.txt` 时，数据写入程序同级的 `openshell数据\`，整套目录复制到 U 盘即可换机使用（分发目录 `openshell-2.3-免安装`、压缩包 `openshell-2.3-免安装.zip`）。
 - 用户配置：`%APPDATA%\openshell`（标准模式）/ 程序目录（免安装模式）
 - GitHub 仓库：`https://github.com/wowzhhlm/openshell`
 
@@ -146,7 +162,7 @@ v2.2 另做过两类端到端验证（不随 npm test 运行）：
 - **CDP 运行验证（源码版 Electron 与免安装版 exe 各跑一遍）**：在 v2.1 的 21 项基础上，新增会话参数标签页切换与协议联动、串口 / RLOGIN / RDP / 保持活动 / 日志字段的表单往返读写、参数默认值与越界回落、日志目录与免安装模式数据目录断言（29/29 通过）。
 - **本轮修订专项验证（源码版 CDP 实跑 13/13）**：命令库 247 条 / 19 分类与 tcpdump 条目完整性、中文「抓包」检索、分类下拉动态生成、Serial 协议主机/端口置灰与真实 COM 下拉（无设备时无可选项且禁用）、切回 SSH 恢复可填、RDP 可填用户名与启动错误真实回报（无假成功）、串口枚举优雅降级。`test-features.js` 另加了 32 个关键命令哨兵、字段完整性与分类一致性断言。
 
-打包免安装版（产物为 `dist\win-unpacked\openshell.exe`，同步到 `dist\openshell-2.2-免安装\` 后压缩为 `openshell-2.2-免安装.zip`）：
+打包免安装版（产物为 `dist\win-unpacked\openshell.exe`，同步到 `dist\openshell-2.3-免安装\` 后压缩为 `openshell-2.3-免安装.zip`）：
 
 ```bash
 npm run dist
@@ -159,6 +175,7 @@ npm run dist
 | Electron 45 | 桌面运行时 | MIT |
 | xterm.js 6 | 终端渲染 | MIT |
 | ssh2 1.17 | SSH / SFTP | MIT |
+| node-pty 1.1 | 本地终端 ConPTY | MIT |
 | AntV G6 4.8 | 拓扑图绘制 | MIT（本地 `vendor/g6.min.js`） |
 | net-topo-cmd-generator-web | 拓扑分析与 CLI 模板 | ⚠️ 见 `src/topology/THIRD_PARTY_NOTICES.md` |
 | smart-config.js / smart-panel.js | 智能化层 | 本项目自研（MIT） |

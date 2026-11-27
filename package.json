@@ -1,6 +1,6 @@
 {
   "name": "openshell",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "openshell - 开源多协议终端客户端（SSH/Telnet/Rlogin/Serial/Local/SFTP/FTP/RDP/Raw TCP），内置 Linux 命令查询与华为/思科交换机配置自动生成。无注册，无有效期。",
   "main": "src/main.js",
   "author": "OpenShell contributors",
@@ -10,7 +10,7 @@
   },
   "scripts": {
     "start": "electron .",
-    "test": "node test-format.js && node test-telnet.js && node test-features.js && node test-vault.js && node test-kex.js && node test-import.js && node test-smart.js && node test-review-fixes.js",
+    "test": "node test-format.js && node test-telnet.js && node test-features.js && node test-vault.js && node test-kex.js && node test-import.js && node test-smart.js && node test-review-fixes.js && node test-ui-fixes.js && node test-local-fixes.js && node test-focus-ui-fixes.js",
     "dist": "electron-builder --win --dir --x64 --publish never",
     "dist:installer": "electron-builder --win --x64 --publish never"
   },
@@ -21,7 +21,11 @@
     "electronDist": "node_modules/electron/dist",
     "files": [
       "src/**/*",
-      "package.json"
+      "package.json",
+      "node_modules/node-pty/**/*"
+    ],
+    "asarUnpack": [
+      "**/node_modules/node-pty/**/*"
     ],
     "win": {
       "target": "nsis"
@@ -30,6 +34,7 @@
   "dependencies": {
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
+    "node-pty": "^1.1.0",
     "ssh2": "1.17.0"
   },
   "devDependencies": {
