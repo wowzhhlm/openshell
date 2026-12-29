@@ -243,7 +243,7 @@ function createWindow() {
     minWidth: MIN_WIN_WIDTH,
     minHeight: MIN_WIN_HEIGHT,
     backgroundColor: '#ffffff',
-    title: 'openshell 2.12 - 多协议终端与网络拓扑配置工具',
+    title: 'openshell 2.13 - 多协议终端与网络拓扑配置工具',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
@@ -277,8 +277,8 @@ function decodeTextBuffer(buf) {
 }
 
 /* ---------------- 窗口与对话框 ---------------- */
-const APP_VERSION = '2.12';
-ipcMain.handle('app:version', () => '2.12');
+const APP_VERSION = '2.13';
+ipcMain.handle('app:version', () => '2.13');
 /* 2.11 主题同步：主窗口切昼夜主题时记录，并推送给已打开的拓扑窗口 */
 let currentTheme = 'light';
 ipcMain.on('ui:setTheme', (_event, theme) => {
@@ -1328,7 +1328,7 @@ function openTopologyWindow() {
   topologyWindow = new BrowserWindow({
     width: 1500,
     height: 960,
-    title: 'openshell 2.12 · 网络拓扑配置工具',
+    title: 'openshell 2.13 · 网络拓扑配置工具',
     backgroundColor: currentTheme === 'dark' ? '#14161a' : '#f4f4f0',
     webPreferences: {
       preload: path.join(__dirname, 'topology', 'preload.js'),
@@ -1405,6 +1405,58 @@ ipcMain.handle('topology:saveConfigPackage', async (_event, payload) => {
   await fsp.writeFile(path.join(dir, '清单.txt'), manifest, 'utf8');
   written.push('清单.txt');
   return { ok: true, dir, written };
+});
+
+/* ---------------- 拓扑图导出为 PNG（2.13） ----------------
+   渲染层在导出前先把画布 fitView 显示整张拓扑，并提交 diagram-container 的
+   屏幕区域（DIP）；主进程用 capturePage 抓取该区域（含自绘网格、节点与连线），
+   校验 PNG 后保存到 导出\拓扑图\拓扑图_<时间>.png，返回实际路径。 */
+ipcMain.handle('topology:exportImage', async (_event, payload) => {
+  try {
+    if (!topologyWindow || topologyWindow.isDestroyed() || _event.sender !== topologyWindow.webContents) {
+      return { ok: false, error: '只能从拓扑窗口导出图片' };
+    }
+    const p = payload && typeof payload === 'object' ? payload : {};
+    const r = p.rect && typeof p.rect === 'object' ? p.rect : {};
+    const bx = Math.round(Number(r.x)), by = Math.round(Number(r.y));
+    const bw = Math.round(Number(r.width)), bh = Math.round(Number(r.height));
+    if (![bx, by, bw, bh].every((n) => Number.isFinite(n)) || bw < 16 || bh < 16 || bw > 8000 || bh > 8000) {
+      return { ok: false, error: '导出区域无效' };
+    }
+    const size = _event.sender.getOwnerBrowserWindow().getContentSize();
+    const cx = Math.max(0, Math.min(bx, Math.max(0, size[0] - 1)));
+    const cy = Math.max(0, Math.min(by, Math.max(0, size[1] - 1)));
+    const cw = Math.max(1, Math.min(bw, size[0] - cx));
+    const ch = Math.max(1, Math.min(bh, size[1] - cy));
+    if (cw < 16 || ch < 16) return { ok: false, error: '导出区域太小' };
+
+    const img = await _event.sender.capturePage({ x: cx, y: cy, width: cw, height: ch });
+    if (!img || img.isEmpty()) return { ok: false, error: '截取画面失败（窗口可能被最小化）' };
+    const png = img.toPNG();
+    if (!png || png.length < 100) return { ok: false, error: '生成 PNG 失败' };
+    const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    if (png.length < 8 || !png.subarray(0, 8).equals(sig)) return { ok: false, error: 'PNG 格式校验失败' };
+
+    const dir = path.join(EXPORT_DIR, '拓扑图');
+    await fsp.mkdir(dir, { recursive: true });
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const stamp = now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate()) + '_' +
+      pad(now.getHours()) + pad(now.getMinutes()) + pad(now.getSeconds());
+    let name = '拓扑图_' + stamp + '.png';
+    let full = path.join(dir, name);
+    let seq = 1;
+    while (fs.existsSync(full)) {
+      name = '拓扑图_' + stamp + '_' + seq + '.png';
+      full = path.join(dir, name);
+      seq++;
+      if (seq > 999) break;
+    }
+    await fsp.writeFile(full, png);
+    return { ok: true, path: full, bytes: png.length, width: img.getSize().width, height: img.getSize().height };
+  } catch (e) {
+    return { ok: false, error: '保存图片失败：' + ((e && e.message) || String(e)) };
+  }
 });
 
 /* ---------------- 本地终端 (local) ----------------

@@ -1,8 +1,16 @@
-# openshell 2.12.0
+# openshell 2.13.0
 
 开源、轻量、无需注册且无有效期的**多协议终端客户端 + 网络拓扑配置工具**。
 
-`openshell 2.12.0` 是当前正式版本（在 2.11 网络拓扑工具安全与智能进化之上，新增 24px 网格化画布与分层自动对齐、核心设备「防火墙」、非网管「傻瓜交换机」），由 v2.11.0 正常版本迭代而来；源码与完整产出统一位于 `D:\openshell\`，GitHub 仓库为 `wowzhhlm/openshell`。本项目为从零实现的干净房间（clean-room）客户端，不使用 Xshell / SecureCRT 的代码、签名、品牌资源或任何专有组件。
+`openshell 2.13.0` 是当前正式版本（在 2.12 网格画布与防火墙 / 傻瓜交换机基础之上，修复自动对齐触发画布放大，改为设备图标中线对齐、连线正交横平竖直，并支持把拓扑图导出为 PNG 图片），由 v2.12.0 正常版本迭代而来；源码与完整产出统一位于 `D:\openshell\`，GitHub 仓库为 `wowzhhlm/openshell`。本项目为从零实现的干净房间（clean-room）客户端，不使用 Xshell / SecureCRT 的代码、签名、品牌资源或任何专有组件。
+
+**v2.13 迭代说明（对齐不缩放 · 图标中线对齐 · 正交连线 · 导出图片）**：
+
+- **对齐不再放大画布**：`autoLayoutGraph` 去掉了 `fitView(40)`，自动对齐只移动节点坐标，不改变当前缩放比例与视口位置（实测自定义 0.8 倍缩放，对齐前后 zoom 与画布原点坐标完全一致）；仍支持撤销。
+- **设备图标中线对齐**：全部 10 类设备节点绘制时把图形整体平移到以图标中心为原点（`_centerNodeShapes`），模型 `x/y` 即图标中心；同一列设备的机箱中心、厂商/名称/VLAN 标签均严格落在同一条垂直中线上，拖动吸附也以图标中心为准。
+- **连线横平竖直**：`layout.js` 新增纯函数 `orthoRoute`（正交路由）与 `polylineMidpoint`；连线从源设备图标底边中点（或顶边/侧边中点）出发，按 竖直 → 水平 → 竖直 折线接到目标图标对应边中点；同中线直连、同层水平直连、重叠/同心设备自动绕行；`topo-edge` 在节点拖动与样式切换时实时重算路径，端口标签位于折线弧长中点。
+- **导出拓扑图为 PNG**：工具栏新增「导出图片」按钮；导出时先临时 `fitView` 适配整张拓扑并隐藏缩略图，由主进程 `capturePage` 抓取画布区域（含网格、节点与连线）生成 PNG，保存到 `导出\拓扑图\拓扑图_<时间>.png` 并校验 PNG 魔数，完成后恢复原缩放与视口，状态栏提示实际保存路径。
+- **界面与验证**：标题 / 关于弹窗 / 状态栏同步 2.13；新增 `test-enhance-213.js`（10 项），`npm test` 共 21 个测试脚本全部通过；源码版真机 CDP 实测图标本地包围盒中心偏移为 0、全部连线线段仅水平/垂直、自动对齐前后 zoom 0.8 与原点一致、导出 PNG 内容完整且导出后视口还原。
 
 **v2.12 迭代说明（网格画布 · 自动对齐 · 防火墙 · 傻瓜交换机）**：
 
@@ -158,7 +166,7 @@
 
 ### 4. 网络拓扑与交换机配置自动生成
 
-- **自定义绘制拓扑**：24px 网格画布，拖拽路由器 / 防火墙 / 核心 / 汇聚 / 接入 / 傻瓜交换机及终端设备安装、连线、配置接口 / VLAN / IP；节点拖动、拖入、预置与导入均自动吸附网格，一键「自动对齐」按七层角色分层排布。
+- **自定义绘制拓扑**：24px 网格画布，拖拽路由器 / 防火墙 / 核心 / 汇聚 / 接入 / 傻瓜交换机及终端设备安装、连线、配置接口 / VLAN / IP；节点拖动、拖入、预置与导入均自动吸附网格；一键「自动对齐」按七层角色分层排布，保持当前缩放与视口、不放大画布，设备以图标中线对齐；连线端点取图标边线中点并走横平竖直的正交折线；支持把整张拓扑图导出为 PNG 图片（保存在 `导出\拓扑图\`）。
 - **设备类型**：路由器、防火墙、核心交换机、汇聚交换机、接入交换机、傻瓜交换机（非网管，免 CLI，仅作透传节点），以及 PC / 服务器 / 摄像头 / NVR 等终端；厂商含华为、H3C、思科、锐捷、TP-Link 与非网管。
 - **自动生成配置**：根据拓扑批量生成多品牌 CLI 命令，支持 **华为（VRP）、思科（IOS）、H3C（Comware）、锐捷、TP-Link**；覆盖 VLAN、Trunk、VLANIF、静态路由、静态明细路由、OSPF 单区域（Area 0）、VRRP / HSRP 冗余网关、DHCP 中继、NAT/ACL、防火墙安全域与安全策略（华为 USG / H3C SecPath）等场景。
 - **安全默认**：不生成 `community public`；SNMP 团体名未填或为弱值时输出占位符 `CHANGE_ME_RO_COMMUNITY`，管理员口令为空/弱值时输出 `CHANGE_ME_STRONG_PASSWORD`；提供安全基线功能（AAA 本地管理员、关闭 Telnet 仅保留 SSH、NTP、日志、会话超时）。
@@ -173,7 +181,7 @@
 - **一键下发到设备**：通过已有 SSH 会话，按厂商方言（华为/H3C `system-view`/`return`/`save`，思科/锐捷/TP-Link `configure terminal`/`end`/`write memory`）下发；支持「拉取现网并对比」只读预览、最小增量下发、报错即中止且不保存、下发前后配置快照保存到 `导出\设备快照\`。
 - **模型 v2 与导入导出**：内部模型 JSON 带 `schemaVersion: 2`，拆分为 `devices / interfaces / links / prefixes / vlans`；支持 YAML（netlab 风格）、CSV（设备 + 链路）、JSON 导入；导出 `.clab.yml`、Mermaid、Graphviz DOT、NetBox JSON。
 - **设计 vs 现网比对**：复用已保存的 SSH 会话采集 `show/display lldp|cdp neighbors`、`ip interface brief`、`vlan` 只读输出，与设计拓扑比对并列出缺失 / 多余 / 不一致项；可选本机 Batfish 环境探测（默认关闭、仅本地检测、不联网上传）。
-- **界面**：24px 网格画布（随缩放 / 平移同步，纸白 / 石墨各一套色）、工具栏「自动对齐」、节点吸附网格；拓扑窗口接入与主程序一致的纸白 / 石墨主题并同步切换；内联 SVG 图标、无 emoji、无外部 CDN；标题版本跟随主程序（2.12）；G6 本地化可离线绘制，画布随窗口自适应。
+- **界面**：24px 网格画布（随缩放 / 平移同步，纸白 / 石墨各一套色）、工具栏「自动对齐」、节点吸附网格；拓扑窗口接入与主程序一致的纸白 / 石墨主题并同步切换；内联 SVG 图标、无 emoji、无外部 CDN；标题版本跟随主程序（2.13）；G6 本地化可离线绘制，画布随窗口自适应；工具栏「导出图片」导出整图 PNG。
 - **合规**：2.11 已删除上游仓库（无 LICENSE 文件）的全部模板与分析器代码，改用自研声明式模板引擎与重写的 `analyzer.js`；当前拓扑模块仅含 AntV G6（MIT）与本项目自研代码（MIT），详见 `src/topology/THIRD_PARTY_NOTICES.md`。
 
 ### 5. 会话管理与通用能力
@@ -231,7 +239,7 @@
 - 输出目录：`D:\openshell\导出`、`下载`、`报告`、`日志`（会话连接日志）、`配置`（临时 .rdp 文件）
 - 拓扑配置包：`D:\openshell\导出\配置包_<时间>\`（每台设备一个 `.cfg` + 合并包 + `清单.txt`）
 - 调研文档：`D:\openshell\报告\拓扑引擎评估与升级方案.md`
-- 免安装模式：程序目录存在 `portable.txt` 时，数据写入程序同级的 `openshell数据\`，整套目录复制到 U 盘即可换机使用（分发目录 `openshell-2.12.0-免安装`、压缩包 `openshell-2.12.0-免安装.zip`）。
+- 免安装模式：程序目录存在 `portable.txt` 时，数据写入程序同级的 `openshell数据\`，整套目录复制到 U 盘即可换机使用（分发目录 `openshell-2.13.0-免安装`、压缩包 `openshell-2.13.0-免安装.zip`）。
 - 用户配置：`%APPDATA%\openshell`（标准模式）/ 程序目录（免安装模式）
 - GitHub 仓库：`https://github.com/wowzhhlm/openshell`
 
@@ -244,11 +252,11 @@ npm install
 npm start
 ```
 
-测试（20 个套件，全部离线运行）：
+测试（21 个套件，全部离线运行）：
 
 ```bash
 npm test
-# test-format / test-telnet / test-features / test-vault / test-kex / test-import / test-smart / ... / test-enhance-27 / test-enhance-28 / test-enhance-29 / test-enhance-210 / test-enhance-211 / test-enhance-212
+# test-format / test-telnet / test-features / test-vault / test-kex / test-import / test-smart / ... / test-enhance-27 / test-enhance-28 / test-enhance-29 / test-enhance-210 / test-enhance-211 / test-enhance-212 / test-enhance-213
 ```
 
 其中 `test-kex.js` 用「服务端强制旧算法 + 对照组/实验组」验证 SSH 兼容性，`test-import.js` 覆盖 CSV / TSV、`.xts` 加密归档标记与明文 `.xts` 嗅探，`test-features.js` 覆盖会话高级参数的默认值 / 越界校验 / JSON 导入导出往返 / `.xsh` 参数解析，`test-smart.js` 覆盖智能配置引擎的 11 组纯函数。
@@ -258,7 +266,7 @@ v2.2 另做过两类端到端验证（不随 npm test 运行）：
 - **CDP 运行验证（源码版 Electron 与免安装版 exe 各跑一遍）**：在 v2.1 的 21 项基础上，新增会话参数标签页切换与协议联动、串口 / RLOGIN / RDP / 保持活动 / 日志字段的表单往返读写、参数默认值与越界回落、日志目录与免安装模式数据目录断言（29/29 通过）。
 - **本轮修订专项验证（源码版 CDP 实跑 13/13）**：命令库 247 条 / 19 分类与 tcpdump 条目完整性、中文「抓包」检索、分类下拉动态生成、Serial 协议主机/端口置灰与真实 COM 下拉（无设备时无可选项且禁用）、切回 SSH 恢复可填、RDP 可填用户名与启动错误真实回报（无假成功）、串口枚举优雅降级。`test-features.js` 另加了 32 个关键命令哨兵、字段完整性与分类一致性断言。
 
-打包免安装版（产物为 `dist\build-2120\win-unpacked\openshell.exe`，同步到 `dist\openshell-2.12.0-免安装\` 并放入 `portable.txt` 与 `使用说明.txt` 后压缩为 `openshell-2.12.0-免安装.zip`）：
+打包免安装版（产物为 `dist\build-2130\win-unpacked\openshell.exe`，同步到 `dist\openshell-2.13.0-免安装\` 并放入 `portable.txt` 与 `使用说明.txt` 后压缩为 `openshell-2.13.0-免安装.zip`）：
 
 ```bash
 npm run dist
@@ -273,7 +281,7 @@ npm run dist
 | ssh2 1.17 | SSH / SFTP | MIT |
 | node-pty 1.1 | 本地终端 ConPTY | MIT |
 | AntV G6 4.8 | 拓扑图绘制 | MIT（本地 `vendor/g6.min.js`） |
-| 拓扑模板引擎 / 分析器 / 智能层 / 网格与自动对齐（`src/topology/js/*`，含 `layout.js`） | 拓扑分析、CLI 配置渲染、体检、规划、diff、导入导出、现网比对、24px 网格吸附与分层自动对齐 | 本项目自研（MIT） |
+| 拓扑模板引擎 / 分析器 / 智能层 / 网格、对齐与导出（`src/topology/js/*`，含 `layout.js`） | 拓扑分析、CLI 配置渲染、体检、规划、diff、导入导出、现网比对、24px 网格吸附、分层自动对齐、图标中线对齐与正交连线、整图 PNG 导出（主进程 capturePage） | 本项目自研（MIT） |
 
 > 拓扑模块当前仅包含 AntV G6（MIT）与本项目自研代码（MIT）；早期上游无 LICENSE 仓库的模板与页面骨架已在 2.11 全部删除并自研重写，详见 `src/topology/THIRD_PARTY_NOTICES.md`。
 

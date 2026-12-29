@@ -1,8 +1,8 @@
-# 第三方组件与合规说明（拓扑模块 · 2.12）
+# 第三方组件与合规说明（拓扑模块 · 2.13）
 
 本文件记录 `src/topology/` 内所有第三方代码的来源、许可证状态与本项目的处置措施。
 `openshell 2.11` 起，拓扑模块**不再包含任何来源或授权不明的第三方代码**，整体可随本项目以 MIT 许可证分发。
-`openshell 2.12` 新增的 24px 网格画布、网格吸附与分层自动对齐（`js/layout.js`、`js/g6-setup.js` 中网格/对齐部分）、防火墙与傻瓜交换机节点绘制、模板与分析规则均为本项目自研代码，未引入新的第三方依赖。
+`openshell 2.12` 新增的 24px 网格画布、网格吸附与分层自动对齐（`js/layout.js`、`js/g6-setup.js` 中网格/对齐部分）、防火墙与傻瓜交换机节点绘制、模板与分析规则均为本项目自研代码；`openshell 2.13` 新增的图标中心化节点绘制、正交连线路由（`layout.js` 的 `orthoRoute`）与整图 PNG 导出（主进程 `capturePage`）同样为本项目自研，未引入新的第三方依赖。
 
 ---
 
@@ -13,7 +13,7 @@
 | AntV G6 | 4.8.24，`vendor/g6.min.js`（本地化，原 npm `@antv/g6@4.8.24`） | 拓扑画布绘制 | MIT | 可分发；保留文件内版权头 |
 | Electron / xterm.js / ssh2 | 见根目录 README 开源组件表 | 宿主 / 终端 / SSH | MIT | 可分发 |
 | node-pty | 1.1.0，npm 官方包（`node-pty`） | 本地终端 ConPTY（UTF-8 中文 / 逐字回显 / 信号处理） | MIT | 可分发；预编译原生模块随包解包 |
-| 拓扑配置引擎、模板、分析器、智能面板、主题、网格与自动对齐、导入导出等 | `src/topology/js/*`（含 `layout.js`、`templates/registry.js`、`analyzer.js`、`engine.js`、`smart-config.js`、`smart-panel.js`、`config-diff.js`、`model.js`、`convert.js`、`live-compare.js`、`deploy-profile.js`、`theme.js`、`g6-setup.js`） | 拓扑分析、CLI 配置渲染、体检、规划、差异、导入导出、现网比对、24px 网格吸附与七层自动对齐 | MIT（随本项目） | **本项目自研** |
+| 拓扑配置引擎、模板、分析器、智能面板、主题、网格与自动对齐、导入导出等 | `src/topology/js/*`（含 `layout.js`、`templates/registry.js`、`analyzer.js`、`engine.js`、`smart-config.js`、`smart-panel.js`、`config-diff.js`、`model.js`、`convert.js`、`live-compare.js`、`deploy-profile.js`、`theme.js`、`g6-setup.js`） | 拓扑分析、CLI 配置渲染、体检、规划、差异、导入导出、现网比对、24px 网格吸附、七层自动对齐、图标中线对齐、正交连线与 PNG 导出 | MIT（随本项目） | **本项目自研** |
 
 ---
 

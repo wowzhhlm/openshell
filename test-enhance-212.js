@@ -317,7 +317,7 @@ ok('2.12 页面与脚本：设备面板含防火墙/傻瓜交换机、自动对�
   const darkBlock = themeCss.slice(themeCss.indexOf('body[data-theme="dark"]'));
   assert(darkBlock.includes('--grid-line') && darkBlock.includes('--grid-line-strong'), '石墨主题应单独定义网格颜色');
   assert(/refreshTopoGrid/.test(themeJs), '主题切换应重绘网格');
-  assert(/appVersion = '2\.12\.0'/.test(themeJs), '拓扑主题脚本版本应为 2.12.0');
+  assert(/appVersion = '2\.13\.0'/.test(themeJs), '拓扑主题脚本版本应为 2.13.0');
 });
 
 ok('2.12 预置拓扑：坐标对齐 24px 网格并展示防火墙与傻瓜交换机', () => {
@@ -338,14 +338,14 @@ ok('2.12 预置拓扑：坐标对齐 24px 网格并展示防火墙与傻瓜交�
 
 ok('2.12 版本与文案：package/main/index 同步 2.12，关于弹窗说明新能力', () => {
   const pkg = require('./package.json');
-  assert.strictEqual(pkg.version, '2.12.0', 'package.json 版本应为 2.12.0');
+  assert.strictEqual(pkg.version, '2.13.0', 'package.json 版本应为 2.13.0');
   assert(/test-enhance-212\.js/.test(pkg.scripts.test), 'npm test 应包含 2.12 测试');
   const main = read('src/main.js');
-  assert(/ipcMain\.handle\('app:version', \(\) => '2\.12'\)/.test(main), 'app:version 应为 2.12');
-  assert(/title: 'openshell 2\.12 · 网络拓扑配置工具'/.test(main), '拓扑窗口标题应为 2.12');
+  assert(/ipcMain\.handle\('app:version', \(\) => '2\.13'\)/.test(main), 'app:version 应为 2.13');
+  assert(/title: 'openshell 2\.13 · 网络拓扑配置工具'/.test(main), '拓扑窗口标题应为 2.13');
   const topoHtml = read('src/topology/index.html');
-  assert(topoHtml.includes('openshell 2.12'), '拓扑页面标题应为 2.12');
-  assert(/2\.12 新增/.test(topoHtml) && /防火墙/.test(topoHtml) && /傻瓜交换机/.test(topoHtml) && /24px 网格/.test(topoHtml), '关于弹窗应说明 2.12 新能力');
+  assert(topoHtml.includes('openshell 2.13'), '拓扑页面标题应为 2.13');
+  assert(/2\.13 新增/.test(topoHtml) && /防火墙/.test(topoHtml) && /傻瓜交换机/.test(topoHtml) && /24px 网格/.test(topoHtml), '关于弹窗应说明 2.12 新能力');
 });
 
 console.log('\n共 ' + passed.length + ' 项通过');

@@ -124,6 +124,122 @@
     };
   }
 
+  /**
+   * 连线正交路由（横平竖直，端点落在设备图标的中线）
+   * @param {{x:number,y:number,w:number,h:number}} a 起点设备中心与图标尺寸
+   * @param {{x:number,y:number,w:number,h:number}} b 终点设备中心与图标尺寸
+   * @returns {{ points: Array<[number,number]>, start: string, end: string }}
+   *          start/end 表示接入图标的一侧：top / bottom / left / right
+   */
+  function orthoRoute(a, b) {
+    var A = { x: Number(a.x) || 0, y: Number(a.y) || 0, w: Number(a.w) || 80, h: Number(a.h) || 48 };
+    var B = { x: Number(b.x) || 0, y: Number(b.y) || 0, w: Number(b.w) || 80, h: Number(b.h) || 48 };
+    var EPS = 0.5;
+    var pts, side;
+
+    // 1) 中心线对齐且上下不重叠：直上直下
+    if (Math.abs(A.x - B.x) <= EPS) {
+      if (B.y - A.y >= (A.h + B.h) / 2) {
+        pts = [[A.x, A.y + A.h / 2], [B.x, B.y - B.h / 2]];
+        return { points: normalizePath(pts), start: 'bottom', end: 'top' };
+      }
+      if (A.y - B.y >= (A.h + B.h) / 2) {
+        pts = [[A.x, A.y - A.h / 2], [B.x, B.y + B.h / 2]];
+        return { points: normalizePath(pts), start: 'top', end: 'bottom' };
+      }
+      // 垂直方向重叠：交给下方同心/重叠绕行分支处理
+    }
+
+    // 2) 上下分层：从上方设备底边中点 → 竖直 → 水平 → 竖直 → 下方设备顶边中点
+    if (B.y - A.y >= (A.h + B.h) / 2) {
+      var sy = A.y + A.h / 2, ey = B.y - B.h / 2;
+      var midY = Math.round((sy + ey) / 2);
+      pts = [[A.x, sy], [A.x, midY], [B.x, midY], [B.x, ey]];
+      return { points: normalizePath(pts), start: 'bottom', end: 'top' };
+    }
+    if (A.y - B.y >= (A.h + B.h) / 2) {
+      var sy2 = A.y - A.h / 2, ey2 = B.y + B.h / 2;
+      var midY2 = Math.round((sy2 + ey2) / 2);
+      pts = [[A.x, sy2], [A.x, midY2], [B.x, midY2], [B.x, ey2]];
+      return { points: normalizePath(pts), start: 'top', end: 'bottom' };
+    }
+
+    // 3) 同一层 / 垂直方向有重叠：从侧边中点走水平—竖直—水平
+    if (B.x > A.x + EPS) {
+      var sx = A.x + A.w / 2, ex = B.x - B.w / 2;
+      if (ex >= sx) {
+        var midX = Math.round((sx + ex) / 2);
+        pts = [[sx, A.y], [midX, A.y], [midX, B.y], [ex, B.y]];
+        return { points: normalizePath(pts), start: 'right', end: 'left' };
+      }
+      // 水平方向重叠：从右侧绕出，仍从 B 的右边线中点进入
+      var outR = Math.max(A.x + A.w / 2, B.x + B.w / 2) + 24;
+      pts = [[A.x + A.w / 2, A.y], [outR, A.y], [outR, B.y], [B.x + B.w / 2, B.y]];
+      return { points: normalizePath(pts), start: 'right', end: 'right' };
+    }
+    if (B.x < A.x - EPS) {
+      var sxL = A.x - A.w / 2, exL = B.x + B.w / 2;
+      if (exL <= sxL) {
+        var midXL = Math.round((sxL + exL) / 2);
+        pts = [[sxL, A.y], [midXL, A.y], [midXL, B.y], [exL, B.y]];
+        return { points: normalizePath(pts), start: 'left', end: 'right' };
+      }
+      // 水平方向重叠：从左侧绕出，仍从 B 的左边线中点进入
+      var outL = Math.min(A.x - A.w / 2, B.x - B.w / 2) - 24;
+      pts = [[A.x - A.w / 2, A.y], [outL, A.y], [outL, B.y], [B.x - B.w / 2, B.y]];
+      return { points: normalizePath(pts), start: 'left', end: 'left' };
+    }
+
+    // 4) 完全同心 / 垂直重叠：从右侧绕上方回到目标顶边中点
+    var loopR = A.x + Math.max(A.w, B.w) / 2 + 24;
+    var topY = Math.min(A.y - A.h / 2, B.y - B.h / 2) - 24;
+    pts = [[A.x + A.w / 2, A.y], [loopR, A.y], [loopR, topY], [B.x, topY], [B.x, B.y - B.h / 2]];
+    return { points: normalizePath(pts), start: 'right', end: 'top' };
+  }
+
+  /** 去掉连续重复点与同一方向上的冗余中间点 */
+  function normalizePath(points) {
+    var out = [];
+    (points || []).forEach(function (p) {
+      var last = out[out.length - 1];
+      if (last && Math.abs(last[0] - p[0]) < 0.001 && Math.abs(last[1] - p[1]) < 0.001) return;
+      out.push([p[0], p[1]]);
+    });
+    for (var i = out.length - 2; i >= 1; i--) {
+      var a = out[i - 1], b = out[i], c = out[i + 1];
+      var colX = Math.abs(a[0] - b[0]) < 0.001 && Math.abs(b[0] - c[0]) < 0.001;
+      var colY = Math.abs(a[1] - b[1]) < 0.001 && Math.abs(b[1] - c[1]) < 0.001;
+      if (colX || colY) out.splice(i, 1);
+    }
+    return out.length ? out : [[0, 0], [0, 0]];
+  }
+
+  /** 折线弧长中点（用于连线端口标签定位） */
+  function polylineMidpoint(points) {
+    var pts = points || [];
+    if (!pts.length) return { x: 0, y: 0 };
+    if (pts.length === 1) return { x: pts[0][0], y: pts[0][1] };
+    var total = 0, segs = [];
+    for (var i = 1; i < pts.length; i++) {
+      var dx = pts[i][0] - pts[i - 1][0], dy = pts[i][1] - pts[i - 1][1];
+      var len = Math.sqrt(dx * dx + dy * dy);
+      segs.push({ i: i, len: len });
+      total += len;
+    }
+    if (total <= 0.001) return { x: pts[0][0], y: pts[0][1] };
+    var target = total / 2, acc = 0;
+    for (var k = 0; k < segs.length; k++) {
+      var s = segs[k];
+      if (acc + s.len >= target) {
+        var t = s.len > 0.001 ? (target - acc) / s.len : 0;
+        var a = pts[s.i - 1], b = pts[s.i];
+        return { x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t };
+      }
+      acc += s.len;
+    }
+    return { x: pts[pts.length - 1][0], y: pts[pts.length - 1][1] };
+  }
+
   return {
     GRID: GRID,
     COL_GAP: COL_GAP,
@@ -134,6 +250,8 @@
     layerOf: layerOf,
     layerY: layerY,
     snap: snap,
-    computeLayeredLayout: computeLayeredLayout
+    computeLayeredLayout: computeLayeredLayout,
+    orthoRoute: orthoRoute,
+    polylineMidpoint: polylineMidpoint
   };
 });

@@ -47,6 +47,7 @@
       mode: toolbarToggleMode,
       applyTopology: function (topo) { return applyTopologyToGraph(graph, topo); },
       autoLayout: function () { return autoLayoutGraph(graph); },
+      exportImage: function (cb) { return exportTopologyImage(graph, cb); },
     };
   }
 
@@ -60,6 +61,25 @@
       if (!graph) return;
       if (!graph.getNodes().length) { alert('画布中没有设备，请先拖入设备。'); return; }
       autoLayoutGraph(graph);
+    });
+    bind('btn-export-image', 'click', function() {
+      if (!graph) return;
+      if (!graph.getNodes().length) { alert('画布中没有设备，请先拖入设备。'); return; }
+      exportTopologyImage(graph, function(res) {
+        var hint = document.getElementById('stat-hint');
+        if (res && res.ok) {
+          if (hint) {
+            hint.textContent = '图片已导出：' + res.path;
+            setTimeout(function() {
+              if (hint.textContent === '图片已导出：' + res.path) {
+                hint.textContent = '拖动自动吸附 24px 网格 | 双击设备连线 | Shift+拖拽框选 | 右键删除/生成命令 | Ctrl+G 生成 | Delete 删除 | Ctrl+Z 撤销';
+              }
+            }, 10000);
+          }
+        } else {
+          alert('导出图片失败：' + ((res && res.error) || '未知错误'));
+        }
+      });
     });
     bind('btn-delete',       'click', toolbarDelete);
     bind('btn-batch-gen',    'click', toolbarBatchGenerate);

@@ -12,6 +12,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('topoApi', {
   saveConfigPackage: (payload) => ipcRenderer.invoke('topology:saveConfigPackage', payload),
+  exportImage: (payload) => ipcRenderer.invoke('topology:exportImage', payload),
   getAppInfo: () => ipcRenderer.invoke('topology:getAppInfo'),
   setTheme: (theme) => ipcRenderer.invoke('topology:setTheme', theme),
   onTheme: (handler) => {

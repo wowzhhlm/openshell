@@ -483,11 +483,11 @@ ok('P0/P1 主进程与渲染层：厂商方言下发、diff、快照、只读采
   const renderer = read('src/renderer.js');
   const html = read('src/index.html');
   const pkg = require('./package.json');
-  assert.strictEqual(pkg.version, '2.12.0', 'package.json 版本应为 2.12.0');
-  assert(/ipcMain\.handle\('app:version', \(\) => '2\.12'\)/.test(main), 'app:version 应为 2.12');
-  assert(/<title>openshell 2\.12/.test(html), '主窗口标题应为 2.12');
-  assert(/<title>openshell 2\.12/, '拓扑窗口标题应为 2.12');
-  assert(read('src/topology/index.html').includes('openshell 2.12'), '拓扑页面标题应跟随 2.12');
+  assert.strictEqual(pkg.version, '2.13.0', 'package.json 版本应为 2.13.0');
+  assert(/ipcMain\.handle\('app:version', \(\) => '2\.13'\)/.test(main), 'app:version 应为 2.13');
+  assert(/<title>openshell 2\.13/.test(html), '主窗口标题应为 2.13');
+  assert(/<title>openshell 2\.13/, '拓扑窗口标题应为 2.13');
+  assert(read('src/topology/index.html').includes('openshell 2.13'), '拓扑页面标题应跟随 2.12');
 
   assert(main.includes("require('./device-cli')") && main.includes("require('./topology/js/deploy-profile')") && main.includes("require('./topology/js/config-diff')"), '主进程应复用方言表、diff 引擎与设备会话模块');
   assert(/buildDeployPlan\(opt\.text, vendor\)/.test(main), '下发前应按厂商生成进入/退出/保存计划');

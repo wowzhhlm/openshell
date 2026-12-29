@@ -38,6 +38,22 @@ function _addNodeLabels(group, cfg, w, h, nameY) {
   }
 }
 
+/** 把节点内所有图形平移到以图标中心为原点（模型 x/y 即图标中心，便于对齐与连线端点取中线） */
+function _centerNodeShapes(group, w, h) {
+  var dx = -w / 2, dy = -h / 2;
+  var shapes = group.getChildren ? group.getChildren() : [];
+  for (var i = 0; i < shapes.length; i++) {
+    var sh = shapes[i];
+    if (!sh || !sh.attr) continue;
+    var attrs = sh.attr() || {};
+    if (typeof attrs.x === 'number') sh.attr('x', attrs.x + dx);
+    if (typeof attrs.y === 'number') sh.attr('y', attrs.y + dy);
+    if (Array.isArray(attrs.points)) {
+      sh.attr('points', attrs.points.map(function (pt) { return [pt[0] + dx, pt[1] + dy]; }));
+    }
+  }
+}
+
 // --- 路由器 (1U 机箱: 深蓝面板 + 接口槽位 + LED) ---
 G6.registerNode('router', {
   draw: function(cfg, group) {
@@ -61,6 +77,7 @@ G6.registerNode('router', {
     }
     // 标签
     _addNodeLabels(group, cfg, 88, 54);
+    _centerNodeShapes(group, w, h);
     return key;
   },
   getAnchorPoints: function() { return [[0.3,0],[0.5,0],[0.7,0],[0.3,1],[0.5,1],[0.7,1],[0,0.5],[1,0.5]]; },
@@ -87,6 +104,7 @@ G6.registerNode('core_switch', {
     group.addShape('text', { attrs: { x: w - 36, y: h - 9, text: '25-48', fill: '#94A3B8', fontSize: 7, fontFamily: 'sans-serif', textAlign: 'left', textBaseline: 'middle' }, name: 'p2' });
     // 标签
     _addNodeLabels(group, cfg, 112, 64);
+    _centerNodeShapes(group, w, h);
     return key;
   },
   getAnchorPoints: function() { return [[0.25,0],[0.5,0],[0.75,0],[0.25,1],[0.5,1],[0.75,1],[0,0.5],[1,0.5]]; },
@@ -109,6 +127,7 @@ G6.registerNode('agg_switch', {
     group.addShape('text', { attrs: { x: 34, y: h - 7, text: '1-24', fill: '#94A3B8', fontSize: 7, fontFamily: 'sans-serif', textAlign: 'left', textBaseline: 'middle' }, name: 'port-label' });
     // 标签
     _addNodeLabels(group, cfg, 96, 52);
+    _centerNodeShapes(group, w, h);
     return key;
   },
   getAnchorPoints: function() { return [[0.25,0],[0.5,0],[0.75,0],[0.25,1],[0.5,1],[0.75,1],[0,0.5],[1,0.5]]; },
@@ -130,6 +149,7 @@ G6.registerNode('acc_switch', {
     group.addShape('circle', { attrs: { x: w - 7,  y: h - 8, r: 2.5, fill: '#F59E0B', stroke: null }, name: 'led2' });
     // 标签
     _addNodeLabels(group, cfg, 80, 46);
+    _centerNodeShapes(group, w, h);
     return key;
   },
   getAnchorPoints: function() { return [[0.3,0],[0.5,0],[0.7,0],[0.3,1],[0.5,1],[0.7,1],[0,0.5],[1,0.5]]; },
@@ -155,6 +175,7 @@ G6.registerNode('firewall', {
     group.addShape('circle', { attrs: { x: w - 12, y: 10, r: 2.5, fill: '#10B981', stroke: null }, name: 'led-trust' });
     group.addShape('circle', { attrs: { x: w - 12, y: 19, r: 2.5, fill: '#F59E0B', stroke: null }, name: 'led-untrust' });
     _addNodeLabels(group, cfg, 96, 56);
+    _centerNodeShapes(group, w, h);
     return key;
   },
   getAnchorPoints: function() { return [[0.25,0],[0.5,0],[0.75,0],[0.25,1],[0.5,1],[0.75,1],[0,0.5],[1,0.5]]; },
@@ -174,6 +195,7 @@ G6.registerNode('dumb_switch', {
     group.addShape('circle', { attrs: { x: 10, y: h - 7, r: 2.2, fill: '#10B981', stroke: null }, name: 'led-pwr' });
     group.addShape('text', { attrs: { x: 18, y: h - 7, text: '非网管', fill: '#CBD5E1', fontSize: 7, fontFamily: 'Segoe UI,PingFang SC,Microsoft YaHei,sans-serif', textAlign: 'left', textBaseline: 'middle' }, name: 'dumb-tag' });
     _addNodeLabels(group, cfg, 76, 42);
+    _centerNodeShapes(group, w, h);
     return key;
   },
   getAnchorPoints: function() { return [[0.3,0],[0.5,0],[0.7,0],[0.3,1],[0.5,1],[0.7,1],[0,0.5],[1,0.5]]; },
@@ -187,6 +209,7 @@ G6.registerNode('pc', {
     group.addShape('rect', { attrs: { x: 6, y: 5, width: w - 12, height: h - 10, radius: 1, fill: '#D1FAE5', stroke: null }, name: 'screen' });
     group.addShape('polygon', { attrs: { points: [[w/2-10,h],[w/2+10,h],[w/2+6,h+10],[w/2-6,h+10]], fill: '#6B7280', stroke: '#4B5563', lineWidth: 1 }, name: 'stand' });
     _addNodeLabels(group, cfg, w, h, h + 14);
+    _centerNodeShapes(group, w, h);
     return key;
   },
   getAnchorPoints: function() { return [[0.5,0],[0.5,1],[0,0.5],[1,0.5]]; },
@@ -202,6 +225,7 @@ G6.registerNode('server', {
     group.addShape('circle', { attrs: { x: w - 14, y: 24, r: 3, fill: '#10B981', stroke: null }, name: 'led2' });
     group.addShape('circle', { attrs: { x: w - 8,  y: 14, r: 3, fill: '#60A5FA', stroke: null }, name: 'led3' });
     _addNodeLabels(group, cfg, w, h);
+    _centerNodeShapes(group, w, h);
     return key;
   },
   getAnchorPoints: function() { return [[0.5,0],[0.5,1],[0,0.5],[1,0.5]]; },
@@ -216,6 +240,7 @@ G6.registerNode('camera', {
     group.addShape('circle',  { attrs: { x: w/2, y: 18, r: 4, fill: '#1E293B', stroke: null }, name: 'lens' });
     group.addShape('rect',    { attrs: { x: w/2-12, y: h-4, width: 24, height: 4, radius: 1, fill: '#6B7280', stroke: '#4B5563', lineWidth: 1 }, name: 'bracket' });
     _addNodeLabels(group, cfg, w, h);
+    _centerNodeShapes(group, w, h);
     return key;
   },
   getAnchorPoints: function() { return [[0.5,0],[0.5,1],[0,0.5],[1,0.5]]; },
@@ -229,6 +254,7 @@ G6.registerNode('nvr', {
     group.addShape('circle', { attrs: { x: w - 12, y: 10, r: 5, fill: '#EF4444', stroke: '#DC2626', lineWidth: 1 }, name: 'rec' });
     group.addShape('text',   { attrs: { x: w/2, y: h/2, text: 'NVR', fill: '#F1F5F9', fontSize: 12, fontWeight: 'bold', fontFamily: 'Segoe UI,PingFang SC,Microsoft YaHei,sans-serif', textAlign:'center', textBaseline:'middle' }, name: 'nvr' });
     _addNodeLabels(group, cfg, w, h);
+    _centerNodeShapes(group, w, h);
     return key;
   },
   getAnchorPoints: function() { return [[0.5,0],[0.5,1],[0,0.5],[1,0.5]]; },
@@ -237,28 +263,95 @@ G6.registerNode('nvr', {
 /* ============================================================
    连线注册 — 根据 _currentLinkType 切换铜缆/光纤样式
    ============================================================ */
+/** 设备图标尺寸表（与节点绘制一致；连线正交路由据此取图标边线中点） */
+var TOPO_NODE_SIZE = {
+  router: [88, 54], firewall: [96, 56], core_switch: [112, 64],
+  agg_switch: [96, 52], acc_switch: [80, 46], switch: [80, 46],
+  dumb_switch: [76, 42], pc: [48, 32], server: [60, 52],
+  camera: [44, 30], nvr: [70, 48]
+};
+function _nodeSizeOf(model) {
+  var t = model && (model.type || (model.data && model.data.type));
+  return TOPO_NODE_SIZE[t] || [80, 48];
+}
+
+/** 连线路径：取两端设备图标中心线与边线中点，横平竖直 */
+function _edgeGeometry(cfg) {
+  var pts = null, labelPos = null;
+  var sm = null, tm = null;
+  try {
+    if (graph && graph.findById && cfg) {
+      var si = graph.findById(cfg.source), ti = graph.findById(cfg.target);
+      if (si) sm = si.getModel();
+      if (ti) tm = ti.getModel();
+    }
+  } catch (e) {}
+  if (sm && tm && typeof TopoLayout !== 'undefined' && TopoLayout.orthoRoute) {
+    var sa = _nodeSizeOf(sm), ta = _nodeSizeOf(tm);
+    var r = TopoLayout.orthoRoute(
+      { x: Number(sm.x) || 0, y: Number(sm.y) || 0, w: sa[0], h: sa[1] },
+      { x: Number(tm.x) || 0, y: Number(tm.y) || 0, w: ta[0], h: ta[1] }
+    );
+    pts = r.points;
+  }
+  if (!pts || !pts.length) {
+    var sp = (cfg && cfg.startPoint) || { x: 0, y: 0 };
+    var ep = (cfg && cfg.endPoint) || { x: 0, y: 0 };
+    pts = [[sp.x, sp.y], [ep.x, ep.y]];
+  }
+  if (typeof TopoLayout !== 'undefined' && TopoLayout.polylineMidpoint) {
+    labelPos = TopoLayout.polylineMidpoint(pts);
+  } else {
+    labelPos = { x: (pts[0][0] + pts[pts.length - 1][0]) / 2, y: (pts[0][1] + pts[pts.length - 1][1]) / 2 };
+  }
+  return { points: pts, label: labelPos };
+}
+function _edgePathOf(points) {
+  return (points || []).map(function (p, i) { return [i === 0 ? 'M' : 'L', p[0], p[1]]; });
+}
+function _edgeStyleOf(cfg) {
+  var lt = (cfg && cfg.data && cfg.data.linkType) || _currentLinkType || 'copper';
+  return (lt === 'fiber')
+    ? { stroke: '#F59E0B', lineWidth: 2.5, lineDash: [6, 3], endArrow: { path: G6.Arrow.triangle(8, 10, 0), fill: '#F59E0B' } }
+    : { stroke: '#64748B', lineWidth: 2, lineDash: null, endArrow: { path: G6.Arrow.triangle(8, 10, 0), fill: '#64748B' } };
+}
+
 G6.registerEdge('topo-edge', {
   draw: function(cfg, group) {
-    var s = cfg.startPoint, e = cfg.endPoint;
-    var lt = (cfg.data && cfg.data.linkType) || _currentLinkType || 'copper';
-    var style = (lt === 'fiber')
-      ? { stroke: '#F59E0B', lineWidth: 2.5, lineDash: [6, 3], endArrow: { path: G6.Arrow.triangle(8, 10, 0), fill: '#F59E0B' } }
-      : { stroke: '#64748B', lineWidth: 2,    lineDash: null,    endArrow: { path: G6.Arrow.triangle(8, 10, 0), fill: '#64748B' } };
-    var attrs = { path: [['M', s.x, s.y], ['L', e.x, e.y]], cursor: 'move' };
+    var geo = _edgeGeometry(cfg);
+    var style = _edgeStyleOf(cfg);
+    var attrs = { path: _edgePathOf(geo.points), cursor: 'move' };
     Object.keys(style).forEach(function(k) { attrs[k] = style[k]; });
     var key = group.addShape('path', { attrs: attrs, name: 'edge-path' });
+    group.addShape('text', {
+      attrs: {
+        x: geo.label.x, y: geo.label.y, text: cfg.label || '',
+        fill: '#0369A1', fontSize: 9, fontFamily: 'Cascadia Code,Consolas,monospace',
+        textAlign: 'center', textBaseline: 'middle',
+        background: { fill: '#EFF6FF', padding: [1, 3], radius: 2 }
+      },
+      name: 'port-label'
+    });
     return key;
   },
-  afterDraw: function(cfg, group) {
-    var label = cfg.label || '';
-    if (label) {
-      // 根据端口号计算错位偏移, 避免同向多条连线标签重叠
-      var fromPort = (cfg.data && cfg.data.fromPort) || 0;
-      var offsetY = -6 + (fromPort % 3) * 7;
-      var mid = { x: (cfg.startPoint.x + cfg.endPoint.x) / 2, y: (cfg.startPoint.y + cfg.endPoint.y) / 2 + offsetY };
-      group.addShape('text', { attrs: { x: mid.x, y: mid.y, text: label, fill: '#0369A1', fontSize: 9, fontFamily: 'Cascadia Code,Consolas,monospace', textAlign: 'center', textBaseline: 'middle', background: { fill: '#EFF6FF', padding: [1,3], radius: 2 } }, name: 'port-label' });
+  update: function(cfg, item) {
+    if (!item) return;
+    var group = item.getContainer ? item.getContainer() : null;
+    var key = (item.getKeyShape && item.getKeyShape()) || null;
+    if (!key && group) key = group.find(function(s) { return s.get && s.get('name') === 'edge-path'; });
+    var geo = _edgeGeometry(cfg);
+    if (key) {
+      var style = _edgeStyleOf(cfg);
+      key.attr('path', _edgePathOf(geo.points));
+      Object.keys(style).forEach(function(k) { key.attr(k, style[k]); });
     }
-  },
+    if (group) {
+      var lbl = group.find(function(s) { return s.get && s.get('name') === 'port-label'; });
+      if (lbl) {
+        lbl.attr({ x: geo.label.x, y: geo.label.y, text: (cfg && cfg.label) || '' });
+      }
+    }
+  }
 }, 'line');
 
 /* ============================================================
@@ -408,13 +501,78 @@ function autoLayoutGraph(g) {
       if (item) g.updateItem(item, { x: p.x, y: p.y });
     });
   } finally { _suppressUndo = false; }
-  try { g.fitView(40); } catch (e) {}
+  // 保持当前缩放与视口不变（不调用 fitView，避免对齐时画布被放大）
   try { updateStatusBarG6(g); } catch (e2) {}
   pushUndo(g);
   scheduleTopoGrid();
   return layout;
 }
 
+/* ============================================================
+   导出拓扑图为 PNG 图片（整图导出：含全部设备、连线与标签）
+   ============================================================ */
+function exportTopologyImage(g, cb) {
+  var done = (typeof cb === 'function') ? cb : function () {};
+  if (!g || g.destroyed || !g.getNodes || !g.getNodes().length) {
+    done({ ok: false, error: '画布为空，没有可导出的拓扑图' });
+    return;
+  }
+  var container = document.getElementById('diagram-container');
+  var api = (typeof window !== 'undefined' && window.topoApi) ? window.topoApi : null;
+  if (!container || !api || typeof api.exportImage !== 'function') {
+    done({ ok: false, error: '主程序未提供图片保存接口' });
+    return;
+  }
+  // 记录当前缩放与视口，导出后原样恢复
+  var savedZoom = (g.getZoom ? g.getZoom() : 1) || 1;
+  var savedOrigin = (g.getCanvasByPoint ? g.getCanvasByPoint(0, 0) : null);
+  var minimapEl = container.querySelector ? container.querySelector('.g6-minimap') : null;
+  var minimapVis = minimapEl ? minimapEl.style.visibility : '';
+  if (minimapEl) minimapEl.style.visibility = 'hidden';
+  var restore = function () {
+    if (minimapEl) minimapEl.style.visibility = minimapVis;
+    try {
+      g.zoomTo(savedZoom, undefined, false);
+      if (savedOrigin && g.getCanvasByPoint) {
+        var cur = g.getCanvasByPoint(0, 0);
+        var dx = savedOrigin.x - cur.x, dy = savedOrigin.y - cur.y;
+        if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01) g.translate(dx, dy);
+      }
+    } catch (e) {}
+    scheduleTopoGrid();
+  };
+  // 先将整张拓扑适配进当前画布区域，再由主进程按区域截图（含网格背景）
+  try {
+    g.fitView(40);
+  } catch (e) {
+    done({ ok: false, error: '调整视图失败：' + ((e && e.message) || String(e)) });
+    return;
+  }
+  var capture = function () {
+    // 等待 fitView 动画与网格重绘完成
+    setTimeout(function () {
+      var rect = container.getBoundingClientRect();
+      var payload = {
+        rect: {
+          x: Math.round(rect.left), y: Math.round(rect.top),
+          width: Math.round(rect.width), height: Math.round(rect.height)
+        }
+      };
+      Promise.resolve(api.exportImage(payload)).then(function (res) {
+        restore();
+        done(res || { ok: false, error: '保存图片失败' });
+      }).catch(function (err) {
+        restore();
+        done({ ok: false, error: (err && err.message) || String(err) });
+      });
+    }, 650);
+  };
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(function () { requestAnimationFrame(capture); });
+  } else {
+    capture();
+  }
+}
 /* ============================================================
    G6 Graph 实例
    ============================================================ */
