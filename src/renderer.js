@@ -392,6 +392,17 @@ function fillSessionOptions(s) {
   setOptChecked('f-log-input', lg.logInput);
   // 新建会话取全局默认；编辑会话取会话自身配置
   setOptChecked('f-log-enabled', s && s.logging ? lg.enabled : !!getPrefs().loggingDefault);
+  // 2.5：代理 / 跳板机
+  const px = (s && s.proxy) || {};
+  setOptChecked('f-proxy-enabled', !!px.enabled);
+  setOpt('f-proxy-type', px.type === 'http' ? 'http' : 'socks5');
+  setOpt('f-proxy-host', px.host || '');
+  setOpt('f-proxy-port', px.port || 1080);
+  setOpt('f-proxy-user', px.user || '');
+  const pwp = $('f-proxy-pass');
+  if (pwp) { pwp.value = px.pass || ''; pwp.type = 'password'; }
+  const jp = (s && s.jump) || {};
+  setOptChecked('f-jump-enabled', !!jp.enabled);
 }
 function readSessionOptions() {
   return {
@@ -432,6 +443,18 @@ function readSessionOptions() {
       mode: optVal('f-log-mode', 'append'),
       timestamp: optChk('f-log-timestamp', true),
       logInput: optChk('f-log-input', false)
+    },
+    proxy: {
+      enabled: optChk('f-proxy-enabled', false),
+      type: optVal('f-proxy-type', 'socks5') === 'http' ? 'http' : 'socks5',
+      host: optVal('f-proxy-host', '').trim(),
+      port: Math.min(65535, Math.max(1, Number(optVal('f-proxy-port', '1080')) || 1080)),
+      user: optVal('f-proxy-user', '').trim(),
+      pass: $('f-proxy-pass') ? $('f-proxy-pass').value : ''
+    },
+    jump: {
+      enabled: optChk('f-jump-enabled', false),
+      sessionId: optVal('f-jump-session', '')
     }
   };
 }
@@ -472,6 +495,8 @@ function openSessionModal(id = null) {
   $('btn-session-delete').classList.toggle('hidden', !s);
   fillSessionOptions(s);
   toggleProtocolFields();
+  refreshAuthProfileSelect(s && s.authProfile ? s.authProfile : '');
+  fillJumpSessionSelect(id, s && s.jump ? s.jump.sessionId : '');
   // 串口「端口号」下拉：先放检测中占位，再用系统实际 COM 口异步填充。
   // 只有编辑会话且确实保存过端口时才保留该值；新建会话不预设 COM1。
   const sp = $('f-serial-port');
@@ -509,6 +534,7 @@ function toggleProtocolFields() {
   const hideUser = ['raw', 'local', 'serial'].includes(p);
   $('lbl-user').classList.toggle('hidden', hideUser);
   $('lbl-auth').classList.toggle('hidden', isTunnel || noAuth);
+  const apLbl = $('lbl-authprofile'); if (apLbl) apLbl.classList.toggle('hidden', noAuth);
   $('lbl-key').classList.toggle('hidden', isTunnel || noAuth || $('f-auth').value !== 'privatekey');
   $('lbl-passphrase').classList.toggle('hidden', isTunnel || noAuth);
   $('lbl-password').classList.toggle('hidden', p === 'raw' || noAuth || (!isTunnel && $('f-auth').value === 'privatekey'));
@@ -785,6 +811,7 @@ async function closeTab(id) {
 api.on('ssh:data', (tabId, data) => {
   const tab = tabs.get(tabId);
   if (tab && tab.term) tab.term.write(String(data));
+  if (tab) feedTriggers(tab, data);
 });
 api.on('ssh:close', (tabId) => {
   const tab = tabId ? tabs.get(tabId) : currentTab();
@@ -940,7 +967,7 @@ async function connectIntoTab(tab, session, protocol) {
     term.writeln(`${cyan}◆ 第 ${tab.attempts} 次连接尝试${reset} ${dim}${new Date().toLocaleTimeString()}${reset}`);
     term.writeln('\x1b[90m────────────────────────────────────────\x1b[0m');
   } else {
-    let ver = '2.4';
+    let ver = '2.5';
     try { ver = await api.appVersion(); } catch (_) {}
     term.writeln(`${cyan}OpenShell ${ver}${reset} · ${protocol.toUpperCase()}`);
     term.writeln('Copyright (c) 2026 OpenShell contributors. All rights reserved.');
@@ -958,6 +985,11 @@ async function connectIntoTab(tab, session, protocol) {
     }
   });
   const payload = { ...session, protocol, logging, forwardRules: getForwarding() };
+  if (session.jump && session.jump.enabled && session.jump.sessionId) {
+    const jc = resolveJumpChain(session.jump.sessionId, session.id, new Set(), 0);
+    if (jc) payload.jumpSession = jc;
+    else status('跳板机会话不可用（未找到或形成循环引用），将直接连接目标主机');
+  }
   try {
     let result;
     if (['telnet', 'raw', 'rlogin'].includes(protocol)) result = await api.telnetConnect(tab.id, payload);
@@ -1390,6 +1422,8 @@ function openSettings() {
   if ($('s-copyonselect')) $('s-copyonselect').checked = !!p.copyOnSelect;
   if ($('s-logdefault')) $('s-logdefault').checked = !!p.loggingDefault;
   if ($('s-highlights')) $('s-highlights').value = typeof p.highlightsText === 'string' ? p.highlightsText : '';
+  if ($('s-triggers')) $('s-triggers').value = typeof p.triggersText === 'string' ? p.triggersText : '';
+  if ($('s-authprofiles')) $('s-authprofiles').value = typeof p.authProfilesText === 'string' ? p.authProfilesText : '';
   $('settings-modal').classList.remove('hidden');
 }
 
@@ -1850,7 +1884,8 @@ $('btn-session-save').onclick = async () => {
     auth: $('f-auth').value,
     keyfile: $('f-keyfile').value.trim(),
     credentialId: id,
-    needsCredential: !!(password || passphrase)
+    needsCredential: !!(password || passphrase),
+    authProfile: $('f-authprofile') ? $('f-authprofile').value : ''
   };
   // 协议参数 / 保持活动 / 日志设置随会话一起保存与导出
   Object.assign(s, readSessionOptions());
@@ -2054,6 +2089,11 @@ const menuActions = {
   'disconnect-current': () => { const t = currentTab(); if (t && t.type === 'ssh') { api.sshDisconnect(t.id); status('已断开当前连接'); } else alert('当前标签没有 SSH 连接。'); },
   'close-current': () => { if (activeTabId) closeTab(activeTabId); },
   'find': () => openFind(),
+  'open-advanced-settings': () => {
+    openSettings();
+    const el = $('s-triggers');
+    if (el) setTimeout(() => { try { el.focus(); el.scrollIntoView({ block: 'center' }); } catch (_) {} }, 30);
+  },
   'quickcmd-toggle': () => toggleQuickBar(),
   'sync-input': () => setSyncInput(!getPrefs().syncInput),
   'sftp-toggle': toggleSftp,
@@ -2071,7 +2111,7 @@ const menuActions = {
   'font-larger': () => { const p = getPrefs(); p.fontSize = Math.min(24, (p.fontSize || 14) + 1); saveJSON(PREFS_KEY, p); applyPrefs(); },
   'font-smaller': () => { const p = getPrefs(); p.fontSize = Math.max(10, (p.fontSize || 14) - 1); saveJSON(PREFS_KEY, p); applyPrefs(); },
   'about': async () => {
-    let ver = '2.4';
+    let ver = '2.5';
     try { ver = await api.appVersion(); } catch (_) {}
     const mode = outputPaths.portable ? '免安装模式（数据随程序目录）' : '标准模式';
     alert(`openshell ${ver}\n开源 · 多协议 · 无注册 · 无有效期\n\n运行模式：${mode}\n默认输出目录：\n${outputPaths.root}\n\n许可证：MIT`);
@@ -2119,10 +2159,14 @@ $('btn-settings-save').onclick = () => {
     copyOnSelect: $('s-copyonselect') ? $('s-copyonselect').checked : false,
     loggingDefault: $('s-logdefault') ? $('s-logdefault').checked : false,
     highlightsText: $('s-highlights') ? $('s-highlights').value : (prev.highlightsText || ''),
+    triggersText: $('s-triggers') ? $('s-triggers').value : (prev.triggersText || ''),
+    authProfilesText: $('s-authprofiles') ? $('s-authprofiles').value : (prev.authProfilesText || ''),
     sidebarHidden: !!prev.sidebarHidden
   });
   applyPrefs();
   if (typeof refreshAllHighlights === 'function') refreshAllHighlights();
+  if (typeof resetTriggerStates === 'function') resetTriggerStates();
+  refreshAuthProfileSelect($('f-authprofile') ? $('f-authprofile').value : '');
   $('settings-modal').classList.add('hidden');
   status('设置已保存');
 };
@@ -2193,7 +2237,17 @@ $('upload-file').onchange = async (e) => {
 $('btn-sftp-download').onclick = async () => {
   if (!selectedSftpRow || selectedSftpRow.tabId !== activeTabId) { alert('请先选择一个文件。'); return; }
   const { entry, tabId, dir } = selectedSftpRow;
-  if (entry.attrs.mode & 0o040000) { alert('暂不支持直接下载目录。'); return; }
+  if (entry.attrs.mode & 0o040000) {
+    const localDir = await api.selectFolder(entry.filename);
+    if (!localDir) return;
+    status('正在递归下载目录 ' + entry.filename + '…');
+    try {
+      const res = await api.sftpDownloadDir(tabId, remotePath(entry.filename, dir), localDir);
+      const extra = res.skipped ? '，跳过完整文件 ' + res.skipped + ' 个' : '';
+      status('已下载目录 ' + entry.filename + '（' + res.files + ' 个文件，' + formatBytes(res.bytes) + extra + '）');
+    } catch (err) { alert('目录下载失败：' + (err.message || String(err))); status('目录下载失败'); }
+    return;
+  }
   const savePath = await api.saveFile(entry.filename);
   if (!savePath) return;
   try {
@@ -2666,6 +2720,127 @@ function applySftpFilter() {
   });
 }
 
+/* ======================================================================
+   2.5 高级连接与自动化工具（clean-room 实现）
+   - 触发器：终端输出匹配正则 → 自动发送响应
+   - 认证配置文件：用户名 / 认证方式 / 私钥路径 的命名模板
+   - 跳板机链：把已保存会话解析为可交给主进程的 jumpSession 链
+   ====================================================================== */
+
+/* 把已保存会话解析成跳板链节点：{ id, host, port, user, auth, keyfile, credentialId, proxy, jumpSession }。
+   最多 4 层，检测自引用/循环引用；找不到会话返回 null。 */
+function resolveJumpChain(sessionId, selfId, seen, depth) {
+  const d = depth || 0;
+  if (!sessionId || d >= 4) return null;
+  const visited = seen || new Set();
+  if (selfId) visited.add(selfId);
+  if (visited.has(sessionId)) return null;
+  visited.add(sessionId);
+  const js = getSessions().find((x) => x.id === sessionId);
+  if (!js || !js.host) return null;
+  const node = {
+    id: js.id,
+    host: js.host,
+    port: Number(js.port) || Fmt.defaultPort(Fmt.normalizeProtocol(js.protocol)),
+    user: js.user || '',
+    auth: js.auth === 'privatekey' ? 'privatekey' : 'password',
+    keyfile: js.keyfile || '',
+    credentialId: js.credentialId || js.id,
+    proxy: js.proxy && js.proxy.enabled ? { ...js.proxy } : null,
+    jumpSession: null
+  };
+  if (js.jump && js.jump.enabled && js.jump.sessionId) {
+    node.jumpSession = resolveJumpChain(js.jump.sessionId, js.id, visited, d + 1);
+  }
+  return node;
+}
+
+/* 认证配置文件下拉：从偏好 authProfilesText 解析生成 */
+function refreshAuthProfileSelect(selected) {
+  const sel = $('f-authprofile');
+  if (!sel) return;
+  const prev = selected != null ? selected : sel.value;
+  let profiles = [];
+  try { profiles = TTools.parseAuthProfiles(getPrefs().authProfilesText); } catch (_) { profiles = []; }
+  sel.textContent = '';
+  const empty = document.createElement('option');
+  empty.value = '';
+  empty.textContent = '— 不使用认证配置 —';
+  sel.appendChild(empty);
+  profiles.forEach((p) => {
+    const o = document.createElement('option');
+    o.value = p.name;
+    o.textContent = p.name + '（' + (p.user || '?') + ' · ' + (p.auth === 'privatekey' ? '私钥' : '密码') + '）';
+    sel.appendChild(o);
+  });
+  sel.value = (prev && profiles.some((p) => p.name === prev)) ? prev : '';
+}
+function applyAuthProfile(name) {
+  if (!name) return;
+  let profiles = [];
+  try { profiles = TTools.parseAuthProfiles(getPrefs().authProfilesText); } catch (_) {}
+  const p = profiles.find((x) => x.name === name);
+  if (!p) return;
+  if (p.user) $('f-user').value = p.user;
+  $('f-auth').value = p.auth;
+  if (p.auth === 'privatekey' && p.keyfile) $('f-keyfile').value = p.keyfile;
+  toggleAuthFields();
+  status('已应用认证配置文件：' + p.name);
+}
+
+/* 跳板机会话下拉：列出其它已保存的 SSH/SFTP 会话 */
+function fillJumpSessionSelect(editingId, selectedId) {
+  const sel = $('f-jump-session');
+  if (!sel) return;
+  sel.textContent = '';
+  const empty = document.createElement('option');
+  empty.value = '';
+  empty.textContent = '（请选择已保存的会话）';
+  sel.appendChild(empty);
+  getSessions().forEach((s) => {
+    if (!s || !s.host || (editingId && s.id === editingId)) return;
+    const proto = Fmt.normalizeProtocol(s.protocol);
+    if (!['ssh', 'sftp'].includes(proto)) return;
+    const o = document.createElement('option');
+    o.value = s.id;
+    o.textContent = (s.name || s.host) + '（' + (s.user || '') + '@' + s.host + ':' + (s.port || 22) + '）';
+    sel.appendChild(o);
+  });
+  sel.value = (selectedId && [...sel.options].some((o) => o.value === selectedId)) ? selectedId : '';
+}
+
+/* 触发器状态管理 */
+function resetTriggerStates() {
+  tabs.forEach((t) => { t.triggerState = {}; t.triggerBuf = ''; });
+}
+function feedTriggers(tab, chunk) {
+  if (!tab || !tab.term) return;
+  const raw = getPrefs().triggersText;
+  if (typeof raw !== 'string' || !raw.trim()) return;
+  const text = typeof chunk === 'string' ? chunk : String(chunk || '');
+  if (!text) return;
+  // 去掉 ANSI 颜色/控制序列，避免转义码干扰正则匹配
+  const clean = text
+    .replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, '')
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '');
+  // 保留最近 4096 字符输出窗口；Password: / yes/no 等提示通常不带换行，因此对整窗匹配
+  tab.triggerBuf = ((tab.triggerBuf || '') + clean).slice(-4096);
+  let rules = [];
+  try { rules = TTools.parseTriggers(raw); } catch (_) { return; }
+  if (!rules.length) return;
+  tab.triggerState = tab.triggerState || {};
+  let fired = [];
+  try { fired = TTools.matchTriggers(tab.triggerBuf, rules, tab.triggerState, Date.now(), 2000); } catch (_) { return; }
+  if (!fired.length) return;
+  const reply = fired.map((x) => x.reply).join('');
+  if (!reply) return;
+  sendRawToTab(tab, reply);
+  const p = fired[0].pattern;
+  const label = p.length > 40 ? p.slice(0, 40) + '…' : p;
+  try { tab.term.write('\r\n\x1b[2m[触发器] 命中「' + label + '」，已自动发送响应\x1b[0m\r\n'); } catch (_) {}
+  status('[触发器] 命中规则并已自动发送响应');
+}
+
 function initTerminalTools() {
   setSyncInput(!!getPrefs().syncInput, true);
   renderQuickBar();
@@ -2703,6 +2878,11 @@ function initTerminalTools() {
 
   // SFTP 过滤
   if ($('sftp-filter')) $('sftp-filter').addEventListener('input', applySftpFilter);
+
+  // 认证配置文件下拉
+  const apSel = $('f-authprofile');
+  if (apSel) apSel.onchange = () => applyAuthProfile(apSel.value);
+  refreshAuthProfileSelect('');
 }
 
 window.addEventListener('resize', () => {
@@ -2719,7 +2899,7 @@ if (!api || !Fmt || !Terminal || !FitAddon || !TTools) {
         outputPaths = d;
         if ($('be-dir') && !$('be-dir').value) $('be-dir').value = d.exports;
         const sr = $('status-right');
-        if (sr) sr.textContent = 'openshell 2.4 · MIT · ' + (d.portable ? '免安装模式 · 数据目录 ' + d.root : '输出目录 ' + d.root);
+        if (sr) sr.textContent = 'openshell 2.5 · MIT · ' + (d.portable ? '免安装模式 · 数据目录 ' + d.root : '输出目录 ' + d.root);
       }
     }).catch(() => {});
   }

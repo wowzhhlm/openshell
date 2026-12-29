@@ -65,7 +65,7 @@ const pkg = JSON.parse(read('package.json'));
 
 /* ---------- 界面结构断言 ---------- */
 {
-  assert(/<title>openshell 2\.4/.test(html), '标题应为 2.4');
+  assert(/<title>openshell 2\.\d/.test(html), '标题应为 openshell 2.x');
   assert(/id="find-bar"/.test(html) && /id="find-input"/.test(html) && /id="find-next"/.test(html) && /id="find-prev"/.test(html), '应有查找栏与上下跳转按钮');
   assert(/data-action="find"/.test(html), '编辑菜单应有查找入口');
   assert(/id="quickcmd-bar"/.test(html) && /id="quickcmd-list"/.test(html) && /id="quickcmd-modal"/.test(html), '应有快速命令栏与管理模态');
@@ -112,9 +112,9 @@ const pkg = JSON.parse(read('package.json'));
   assert(/localSize === remoteSize\) return \{ ok: true, bytes: 0, resumed: false, skipped: true \}/.test(main), '完整文件应跳过重复下载');
   assert(/resumed: offset > 0/.test(main), '应返回续传标记');
   // 版本
-  assert.strictEqual(pkg.version, '2.4.0', 'package 版本应为 2.4.0');
-  assert(/ipcMain\.handle\('app:version', \(\) => '2\.4'\)/.test(main), '主进程版本应为 2.4');
-  assert(/openshell 2\.4 - 多协议终端/.test(main), '窗口标题应为 2.4');
+  assert(/^2\.\d+\.0$/.test(pkg.version), 'package 版本应为 2.x.0');
+  assert(/ipcMain\.handle\('app:version', \(\) => '2\.\d'\)/.test(main), '主进程版本应为 2.x');
+  assert(/openshell 2\.\d - 多协议终端/.test(main), '窗口标题应为 2.x');
   assert(!/openshell 2\.3/.test(html), '界面不应残留 2.3 版本号');
 }
 

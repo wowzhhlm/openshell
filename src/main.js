@@ -15,6 +15,7 @@ const SSH_CONST = require('ssh2/lib/protocol/constants');
 const Vault = require('./vault');
 const FTP = require('./ftp');
 const Fmt = require('./session-format');
+const { normalizeProxy, openProxyTunnel } = require('./net-tunnel');
 
 // 构建"现代优先 + 兼容旧设备"的算法列表：直接使用 ssh2 官方 DEFAULT/SUPPORTED 全集，
 // 把旧算法（group14-sha1 / group1-sha1 / cbc / 3des / ssh-rsa / ssh-dss）也纳入，
@@ -220,7 +221,7 @@ function createWindow() {
     height: 900,
     minWidth: 960,
     minHeight: 640,
-    title: 'openshell 2.4 - 多协议终端与网络拓扑配置工具',
+    title: 'openshell 2.5 - 多协议终端与网络拓扑配置工具',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
@@ -252,7 +253,7 @@ function decodeTextBuffer(buf) {
 }
 
 /* ---------------- 窗口与对话框 ---------------- */
-ipcMain.handle('app:version', () => '2.4');
+ipcMain.handle('app:version', () => '2.5');
 ipcMain.handle('app:outputDirs', () => ({
   root: OUTPUT_ROOT, exports: EXPORT_DIR, downloads: DOWNLOAD_DIR, reports: REPORT_DIR,
   logs: LOG_DIR, portable: PORTABLE_MODE, appDir: APP_DIR
@@ -344,6 +345,16 @@ ipcMain.handle('dialog:selectImportDir', async () => {
   const dir = result.filePaths[0];
   const { files, skipped } = await collectSessionFiles(dir);
   return { files, skipped, dir };
+});
+
+ipcMain.handle('dialog:selectFolder', async (_event, suggestedName) => {
+  const name = path.basename(String(suggestedName || '')).replace(/[\\/:*?"<>|]/g, '').trim();
+  const defaultPath = path.join(DOWNLOAD_DIR, name || '');
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: '选择下载保存目录', defaultPath,
+    properties: ['openDirectory', 'createDirectory']
+  });
+  return result.canceled ? null : result.filePaths[0];
 });
 
 ipcMain.handle('dialog:selectExportDir', async (_event, defaultPath) => {
@@ -643,6 +654,8 @@ function setupKeepalive(tab, session) {
 }
 
 function closeTabResources(tab) {
+  (tab.jumpConns || []).forEach((c) => { try { c.end(); } catch {} });
+  tab.jumpConns = [];
   (tab.forwardServers || []).forEach((s) => { try { s.close(); } catch {} });
   tab.forwardServers = [];
   if (tab.kaTimer) { try { clearInterval(tab.kaTimer); } catch {} tab.kaTimer = null; }
@@ -766,11 +779,87 @@ ipcMain.handle('telnet:connect', async (_event, tabId, session) => {
   return { ok: true };
 });
 
+/* ---------------- 跳板机 / 代理隧道（2.5） ----------------
+   openSshTunnel 建立「到 js.host 的 SSH 连接」，并请求从跳板机 forwardOut 到目标 host:port，
+   返回可直接交给 ssh2 cfg.sock 的流。js 自身还可带 proxy（SOCKS5 / HTTP CONNECT）或
+   更上一层 jumpSession，从而形成「代理 → 跳板1 → 跳板2 → … → 目标」的链路（最多 4 层）。 */
+function buildJumpClientConfig(js, sock, tabId) {
+  const host = String(js.host);
+  const port = Number(js.port) || 22;
+  const cfg = {
+    host,
+    port,
+    username: String(js.user || ''),
+    readyTimeout: 20000,
+    keepaliveInterval: 30000,
+    keepaliveCountMax: 3,
+    hostHash: 'sha256',
+    algorithms: { kex: KEX_LIST, cipher: CIPHER_LIST, hmac: HMAC_LIST, serverHostKey: HOSTKEY_LIST },
+    hostVerifier: (hex, callback) => {
+      verifyHostKey(host + ':' + port, hex).then((ok) => callback(ok)).catch(() => callback(false));
+    }
+  };
+  if (sock) cfg.sock = sock;
+  return cfg;
+}
+
+async function openSshTunnel(tab, js, targetHost, targetPort, depth) {
+  if (!js || !js.host) throw new Error('跳板机会话配置不完整');
+  if (depth > 3) throw new Error('跳板机链过深（最多 4 层）');
+  const host = String(js.host);
+  const port = Number(js.port) || 22;
+  const tabId = tab.id;
+
+  // 到达跳板机本身的通路：本跳板机若还配置了上层跳板/代理，则递归/先建立
+  let sock = null;
+  if (js.jumpSession && js.jumpSession.host) {
+    sock = await openSshTunnel(tab, js.jumpSession, host, port, depth + 1);
+  } else {
+    const proxy = normalizeProxy(js.proxy);
+    if (proxy) {
+      send('ssh:progress', tabId, '通过 ' + proxy.type.toUpperCase() + ' 代理 ' + proxy.host + ':' + proxy.port + ' 连接跳板机 ' + host + '…');
+      sock = await openProxyTunnel(proxy, host, port);
+    }
+  }
+
+  const conn = new Client();
+  tab.jumpConns = tab.jumpConns || [];
+  tab.jumpConns.push(conn);
+  const cfg = buildJumpClientConfig(js, sock, tabId);
+  const credId = js.credentialId || js.id;
+  if (js.auth === 'privatekey') {
+    const keyPath = String(js.keyfile || '');
+    if (!keyPath) throw new Error('跳板机 ' + host + ' 未指定私钥文件');
+    cfg.privateKey = await fsp.readFile(keyPath);
+    const pp = inlineCredential(js, 'passphrase') || decryptCredential(credId, 'passphrase');
+    if (pp) cfg.passphrase = pp;
+  } else {
+    cfg.password = inlineCredential(js, 'password') || decryptCredential(credId, 'password');
+  }
+
+  send('ssh:progress', tabId, '正在连接跳板机 ' + host + ':' + port + '…');
+  await new Promise((resolve, reject) => {
+    let settled = false;
+    const done = (err) => { if (settled) return; settled = true; err ? reject(err) : resolve(); };
+    conn.once('ready', () => done());
+    conn.once('error', (e) => done(new Error('跳板机 ' + host + ' 连接失败：' + e.message)));
+    conn.once('close', () => done(new Error('跳板机 ' + host + ' 连接已关闭')));
+    try { conn.connect(cfg); } catch (e) { done(new Error('跳板机配置错误：' + e.message)); }
+  });
+
+  return await new Promise((resolve, reject) => {
+    conn.forwardOut('127.0.0.1', 0, String(targetHost), Number(targetPort), (err, stream) => {
+      if (err) reject(new Error('跳板机转发到 ' + targetHost + ':' + targetPort + ' 失败：' + err.message));
+      else resolve(stream);
+    });
+  });
+}
+
 /* ---------------- SSH 连接 ---------------- */
 ipcMain.handle('ssh:connect', async (_event, tabId, session) => {
   if (!tabId || !session || !session.host) throw new Error('连接参数不完整');
   if (tabs.has(tabId)) closeTabResources(tabs.get(tabId));
-  const tab = { id: tabId, conn: null, stream: null, sftp: null, forwardServers: [], session: stripInlineCreds(session) };
+  const tab = { id: tabId, conn: null, stream: null, sftp: null, jumpConns: [], forwardServers: [], session: stripInlineCreds(session) };
   tabs.set(tabId, tab);
   const ka = setupKeepalive(tab, session);
 
@@ -893,6 +982,26 @@ ipcMain.handle('ssh:connect', async (_event, tabId, session) => {
     });
   });
 
+  // 2.5：跳板机链 / SOCKS5 / HTTP CONNECT 代理。先建立底层通路（cfg.sock），再交给 ssh2 握手。
+  try {
+    if (session.jumpSession && session.jumpSession.host) {
+      send('ssh:progress', tabId, '经由跳板机 ' + session.jumpSession.host + ' 连接 ' + cfg.host + ':' + cfg.port + '…');
+      cfg.sock = await openSshTunnel(tab, session.jumpSession, String(session.host), Number(session.port) || 22, 1);
+    } else {
+      const proxy = normalizeProxy(session.proxy);
+      if (proxy) {
+        send('ssh:progress', tabId, '通过 ' + proxy.type.toUpperCase() + ' 代理 ' + proxy.host + ':' + proxy.port + ' 连接 ' + cfg.host + ':' + cfg.port + '…');
+        cfg.sock = await openProxyTunnel(proxy, String(session.host), Number(session.port) || 22);
+      }
+    }
+  } catch (e) {
+    send('ssh:error', tabId, e.message || String(e));
+    send('ssh:status', tabId, '连接失败');
+    closeTabResources(tab);
+    tabs.delete(tabId);
+    return { ok: false, error: e.message || String(e) };
+  }
+
   try {
     conn.connect(cfg);
   } catch (e) {
@@ -968,10 +1077,9 @@ ipcMain.handle('sftp:upload', async (_event, tabId, localPath, remotePath) => {
   });
 });
 
-ipcMain.handle('sftp:download', async (_event, tabId, remotePath, localPath) => {
-  const tab = getSftp(tabId);
-  if (!remotePath || !localPath) throw new Error('路径参数不完整');
-  // 断点续传：本地已有未完成的同名文件（0 < 本地大小 < 远端大小）时，从本地大小处继续读取远端剩余字节并追加写入。
+/* 单文件下载（支持断点续传）：返回 { ok, bytes, resumed, skipped }。
+   本地已有完整同名文件时跳过；存在未完成文件（0 < 本地大小 < 远端大小）时从本地大小处续传追加。 */
+async function sftpDownloadFile(tab, tabId, remotePath, localPath) {
   let offset = 0;
   let flags = 'w';
   const remoteSize = await new Promise((resolve) => {
@@ -1008,6 +1116,48 @@ ipcMain.handle('sftp:download', async (_event, tabId, remotePath, localPath) => 
     });
     rs.pipe(ws);
   });
+}
+
+ipcMain.handle('sftp:download', async (_event, tabId, remotePath, localPath) => {
+  const tab = getSftp(tabId);
+  if (!remotePath || !localPath) throw new Error('路径参数不完整');
+  return sftpDownloadFile(tab, tabId, String(remotePath), String(localPath));
+});
+
+/* 目录递归下载：按远端目录结构在本地重建目录并逐文件下载（复用断点续传逻辑）。 */
+async function sftpDownloadDirRecursive(tab, tabId, remoteDir, localDir, stats, depth) {
+  if (depth > 20) throw new Error('远端目录层级过深（超过 20 层）');
+  const base = String(remoteDir).replace(/\/+$/, '') || '/';
+  const list = await new Promise((resolve, reject) => {
+    tab.sftp.readdir(base, (err, items) => err ? reject(new Error(err.message)) : resolve(items || []));
+  });
+  await fsp.mkdir(localDir, { recursive: true });
+  for (const e of list) {
+    const name = String(e.filename || '');
+    if (!name || name === '.' || name === '..' || /[\\/]/.test(name)) continue;
+    const isDir = !!(e.attrs && e.attrs.mode && (e.attrs.mode & 0o040000));
+    const rp = (base === '/' ? '' : base) + '/' + name;
+    const lp = path.join(localDir, name);
+    if (isDir) {
+      stats.dirs += 1;
+      await sftpDownloadDirRecursive(tab, tabId, rp, lp, stats, depth + 1);
+    } else {
+      send('sftp:progress', tabId, rp, 0, e.attrs ? Number(e.attrs.size) || 0 : -1);
+      const res = await sftpDownloadFile(tab, tabId, rp, lp);
+      stats.files += 1;
+      stats.bytes += res.bytes || 0;
+      if (res.skipped) stats.skipped += 1;
+    }
+  }
+}
+
+ipcMain.handle('sftp:downloadDir', async (_event, tabId, remoteDir, localDir) => {
+  const tab = getSftp(tabId);
+  if (!remoteDir || !localDir) throw new Error('路径参数不完整');
+  if (!path.isAbsolute(String(localDir))) throw new Error('本地保存目录必须是绝对路径');
+  const stats = { files: 0, dirs: 0, bytes: 0, skipped: 0 };
+  await sftpDownloadDirRecursive(tab, tabId, String(remoteDir), path.resolve(String(localDir)), stats, 0);
+  return { ok: true, ...stats };
 });
 
 function sftpRemove(sftp, remotePath, isDir) {

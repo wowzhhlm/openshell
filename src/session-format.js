@@ -124,12 +124,18 @@
     };
   }
 
-  /* 复制可选扩展字段（仅在源对象存在时），保证旧版会话 round-trip 不变 */
+  /* 复制可选扩展字段（仅在源对象存在时），保证旧版会话 round-trip 不变。
+     proxy.pass 仅在本地会话配置中保存，导出/规范化时剔除，避免随会话文件外泄。 */
   function withOptions(target, src) {
     const out = { ...target };
-    ['params', 'keepalive', 'logging'].forEach((k) => {
+    ['params', 'keepalive', 'logging', 'jump'].forEach((k) => {
       if (src && src[k] && typeof src[k] === 'object' && !Array.isArray(src[k])) out[k] = src[k];
     });
+    if (src && src.proxy && typeof src.proxy === 'object' && !Array.isArray(src.proxy)) {
+      const p = { ...src.proxy };
+      delete p.pass;
+      out.proxy = p;
+    }
     return out;
   }
 

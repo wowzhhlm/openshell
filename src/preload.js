@@ -9,6 +9,7 @@ const INVOKE_CHANNELS = [
   'dialog:selectImportFiles',
   'dialog:selectImportDir',
   'dialog:selectExportDir',
+  'dialog:selectFolder',
   'export:writeFiles',
   'cred:save',
   'cred:remove',
@@ -39,7 +40,8 @@ const INVOKE_CHANNELS = [
   'sftp:readdir',
   'sftp:upload',
   'sftp:download',
-  'sftp:delete'
+  'sftp:delete',
+  'sftp:downloadDir'
 ];
 
 const SEND_CHANNELS = [
@@ -84,6 +86,7 @@ contextBridge.exposeInMainWorld('openshell', {
   selectImportFiles: () => invoke('dialog:selectImportFiles'),
   selectImportDir: () => invoke('dialog:selectImportDir'),
   selectExportDir: (defaultPath) => invoke('dialog:selectExportDir', defaultPath),
+  selectFolder: (suggestedName) => invoke('dialog:selectFolder', suggestedName),
   writeExportFiles: (dir, files) => invoke('export:writeFiles', dir, files),
   getPathForFile: (file) => webUtils.getPathForFile(file),
   readClipboard: () => invoke('clipboard:readText'),
@@ -131,6 +134,7 @@ contextBridge.exposeInMainWorld('openshell', {
   sftpUpload: (tabId, localPath, remotePath) => invoke('sftp:upload', tabId, localPath, remotePath),
   sftpDownload: (tabId, remotePath, localPath) => invoke('sftp:download', tabId, remotePath, localPath),
   sftpDelete: (tabId, remotePath, isDir) => invoke('sftp:delete', tabId, remotePath, isDir),
+  sftpDownloadDir: (tabId, remoteDir, localDir) => invoke('sftp:downloadDir', tabId, remoteDir, localDir),
 
   on: (channel, handler) => {
     if (!ON_CHANNELS.includes(channel)) throw new Error('channel not allowed: ' + channel);

@@ -11,6 +11,8 @@
   const MAX_MATCHES = 5000;
   const MAX_RULES = 40;
   const MAX_QUICK = 30;
+  const MAX_TRIGGERS = 30;
+  const MAX_PROFILES = 30;
 
   /* 只接受 #RRGGBB（xterm 装饰的 backgroundColor 仅支持该格式），否则按调色板回退 */
   function normalizeHex(color, index) {
@@ -114,8 +116,84 @@
     '当前目录 = pwd && ls -alh'
   ].join('\n');
 
+  /* 触发器：每行「匹配模式 => 发送内容」。
+     - 匹配模式按正则解析（忽略大小写），非法正则所在行忽略；
+     - 发送内容支持 \r \n \t 转义；# 或 // 开头为注释；
+     - 以左侧首 个 "=>" 分隔，模式中可包含单个 =。 */
+  function decodeTriggerSend(text) {
+    return String(text == null ? '' : text)
+      .replace(/\\r/g, '\r').replace(/\\n/g, '\n').replace(/\\t/g, '\t');
+  }
+  function parseTriggers(text) {
+    const out = [];
+    const seen = new Set();
+    String(text == null ? '' : text).split(/\r?\n/).forEach((rawLine, index) => {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#') || line.startsWith('//')) return;
+      const sep = line.indexOf('=>');
+      if (sep <= 0) return;
+      const pattern = line.slice(0, sep).trim();
+      const reply = decodeTriggerSend(line.slice(sep + 2).trim());
+      if (!pattern || !reply) return;
+      try { new RegExp(pattern, 'i'); } catch (_) { return; }
+      const key = pattern.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      if (out.length >= MAX_TRIGGERS) return;
+      out.push({ id: 'trig-' + index, pattern, reply });
+    });
+    return out;
+  }
+  /* 对一段输出文本匹配触发器；state 记录各规则上次触发时间（键为 pattern），
+     同一规则在 cooldownMs 内只触发一次，避免连续输出导致重复发送。 */
+  function matchTriggers(text, triggers, state, now, cooldownMs) {
+    const fired = [];
+    const hay = String(text == null ? '' : text);
+    if (!hay) return fired;
+    const t = now == null ? Date.now() : now;
+    const cd = cooldownMs == null ? 2000 : cooldownMs;
+    const st = state && typeof state === 'object' ? state : {};
+    (Array.isArray(triggers) ? triggers : []).forEach((rule) => {
+      if (!rule || !rule.pattern || !rule.reply) return;
+      let re;
+      try { re = new RegExp(rule.pattern, 'i'); } catch (_) { return; }
+      if (!re.test(hay)) return;
+      const key = rule.pattern;
+      if (st[key] != null && t - st[key] < cd) return;
+      st[key] = t;
+      fired.push(rule);
+    });
+    return fired;
+  }
+
+  /* 认证配置文件：每行「名称 | 用户名 | 认证方式 | 私钥路径」。
+     认证方式接受 password / privatekey（或 密码 / 私钥）；密码不存入配置文件。 */
+  function parseAuthProfiles(text) {
+    const out = [];
+    const seen = new Set();
+    String(text == null ? '' : text).split(/\r?\n/).forEach((rawLine) => {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#') || line.startsWith('//')) return;
+      const parts = line.split('|').map((x) => x.trim());
+      if (parts.length < 2) return;
+      const name = parts[0];
+      if (!name) return;
+      const key = name.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      if (out.length >= MAX_PROFILES) return;
+      const user = parts[1] || '';
+      const authRaw = (parts[2] || 'password').toLowerCase();
+      const auth = /key|私钥/.test(authRaw) ? 'privatekey' : 'password';
+      const keyfile = auth === 'privatekey' ? (parts[3] || '') : '';
+      out.push({ name, user, auth, keyfile });
+    });
+    return out;
+  }
+
   return {
-    HIGHLIGHT_PALETTE, MAX_MATCHES,
-    normalizeHex, findMatches, parseHighlights, parseQuickCommands, DEFAULT_QUICK_COMMANDS
+    HIGHLIGHT_PALETTE, MAX_MATCHES, MAX_TRIGGERS, MAX_PROFILES,
+    normalizeHex, findMatches, parseHighlights, parseQuickCommands, DEFAULT_QUICK_COMMANDS,
+    decodeTriggerSend, parseTriggers, matchTriggers, parseAuthProfiles
   };
 });
