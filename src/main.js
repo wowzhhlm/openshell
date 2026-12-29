@@ -220,7 +220,7 @@ function createWindow() {
     height: 900,
     minWidth: 960,
     minHeight: 640,
-    title: 'openshell 2.3 - 多协议终端与网络拓扑配置工具',
+    title: 'openshell 2.4 - 多协议终端与网络拓扑配置工具',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
@@ -252,7 +252,7 @@ function decodeTextBuffer(buf) {
 }
 
 /* ---------------- 窗口与对话框 ---------------- */
-ipcMain.handle('app:version', () => '2.3');
+ipcMain.handle('app:version', () => '2.4');
 ipcMain.handle('app:outputDirs', () => ({
   root: OUTPUT_ROOT, exports: EXPORT_DIR, downloads: DOWNLOAD_DIR, reports: REPORT_DIR,
   logs: LOG_DIR, portable: PORTABLE_MODE, appDir: APP_DIR
@@ -971,9 +971,24 @@ ipcMain.handle('sftp:upload', async (_event, tabId, localPath, remotePath) => {
 ipcMain.handle('sftp:download', async (_event, tabId, remotePath, localPath) => {
   const tab = getSftp(tabId);
   if (!remotePath || !localPath) throw new Error('路径参数不完整');
+  // 断点续传：本地已有未完成的同名文件（0 < 本地大小 < 远端大小）时，从本地大小处继续读取远端剩余字节并追加写入。
+  let offset = 0;
+  let flags = 'w';
+  const remoteSize = await new Promise((resolve) => {
+    tab.sftp.stat(remotePath, (err, st) => resolve(!err && st ? Number(st.size) : -1));
+  });
+  try {
+    if (remoteSize > 0 && fs.existsSync(localPath)) {
+      const localSize = fs.statSync(localPath).size;
+      if (localSize === remoteSize) return { ok: true, bytes: 0, resumed: false, skipped: true };
+      if (localSize > 0 && localSize < remoteSize) { offset = localSize; flags = 'a'; }
+    }
+  } catch (_) { offset = 0; flags = 'w'; }
   return new Promise((resolve, reject) => {
-    const rs = tab.sftp.createReadStream(remotePath);
-    const ws = fs.createWriteStream(localPath);
+    const rs = offset > 0
+      ? tab.sftp.createReadStream(remotePath, { start: offset })
+      : tab.sftp.createReadStream(remotePath);
+    const ws = fs.createWriteStream(localPath, { flags });
     let received = 0;
     let settled = false;
     const fail = (e) => {
@@ -984,11 +999,13 @@ ipcMain.handle('sftp:download', async (_event, tabId, remotePath, localPath) => 
     };
     rs.on('data', (chunk) => {
       received += chunk.length;
-      send('sftp:progress', tabId, path.basename(remotePath), received, -1);
+      send('sftp:progress', tabId, path.basename(remotePath), offset + received, remoteSize);
     });
     rs.on('error', fail);
     ws.on('error', fail);
-    ws.on('close', () => { if (!settled) { settled = true; resolve({ ok: true, bytes: received }); } });
+    ws.on('close', () => {
+      if (!settled) { settled = true; resolve({ ok: true, bytes: offset + received, resumed: offset > 0, skipped: false }); }
+    });
     rs.pipe(ws);
   });
 });

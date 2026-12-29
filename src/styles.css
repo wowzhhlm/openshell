@@ -463,3 +463,58 @@ body.resizing, body.resizing * { user-select: none !important; -webkit-user-sele
 .session-item .ops button.op-disconnect:disabled { opacity: .38; cursor: not-allowed; color: var(--muted); border-color: var(--border); }
 .session-item.live .dot { background: #22c55e; box-shadow: 0 0 0 3px color-mix(in srgb, #22c55e 24%, transparent); }
 .session-item.live .ops { display: flex; } /* 有活动连接时常显操作按钮，便于一键断开 */
+
+/* ================= 2.4 新增：查找栏 / 关键字高亮 / 快速命令栏 / 同步输入 ================= */
+.status-right { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.status-toggle {
+  padding: 1px 8px; font-size: 11px; line-height: 18px; border-radius: 4px;
+  border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer;
+}
+.status-toggle:hover { color: var(--text); border-color: var(--accent); }
+.status-toggle.on { color: #052e16; background: #34d399; border-color: #34d399; font-weight: 600; }
+
+/* 查找栏：浮于终端右上角，不改变终端几何尺寸（避免 fit 抖动） */
+.find-bar {
+  position: absolute; top: 10px; right: 28px; z-index: 20;
+  display: flex; align-items: center; gap: 6px; padding: 5px 8px;
+  background: var(--panel); border: 1px solid var(--accent); border-radius: 6px;
+  box-shadow: var(--shadow); font-size: 12px;
+}
+.find-bar.hidden { display: none; }
+.find-bar input[type="text"] {
+  width: 220px; padding: 3px 6px; font-size: 12px; border-radius: 4px;
+  border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
+}
+.find-count { min-width: 44px; text-align: center; color: var(--muted); font-family: Consolas, monospace; font-size: 11px; }
+.find-case { display: flex; align-items: center; gap: 3px; color: var(--muted); white-space: nowrap; cursor: pointer; }
+.find-bar button {
+  width: 24px; height: 22px; padding: 0; line-height: 20px; font-size: 13px;
+  border: 1px solid var(--border); border-radius: 4px; background: var(--panel-2); color: var(--text); cursor: pointer;
+}
+.find-bar button:hover { border-color: var(--accent); color: var(--accent); }
+
+/* 快速命令栏：位于标签栏与工作区之间，显示时终端自动 fit 收缩 */
+.quickcmd-bar {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 5px 10px;
+  background: var(--panel-2); border-bottom: 1px solid var(--border); overflow-x: auto;
+}
+.quickcmd-bar.hidden { display: none; }
+.quickcmd-title { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.quickcmd-list { display: flex; gap: 5px; flex: 1; min-width: 0; overflow-x: auto; }
+.quickcmd-btn {
+  padding: 2px 9px; font-size: 11px; white-space: nowrap; cursor: pointer;
+  border: 1px solid var(--border); border-radius: 4px; background: var(--panel); color: var(--text);
+}
+.quickcmd-btn:hover { border-color: var(--accent); color: var(--accent); }
+.quickcmd-tool {
+  padding: 2px 7px; font-size: 11px; white-space: nowrap; cursor: pointer;
+  border: 1px solid var(--border); border-radius: 4px; background: transparent; color: var(--muted);
+}
+.quickcmd-tool:hover { color: var(--text); border-color: var(--accent); }
+
+/* 设置里的高亮集文本框 */
+.block-label { display: block; margin-top: 10px; font-size: 12px; color: var(--text); }
+.block-label textarea { width: 100%; margin-top: 4px; font-family: Consolas, monospace; font-size: 12px; resize: vertical; }
+.modal-box.small { max-height: calc(100vh - 40px); overflow-y: auto; }
+/* SFTP 名称过滤框 */
+.search.sftp-filter { margin: 6px 10px; width: calc(100% - 20px); padding: 4px 7px; font-size: 12px; }

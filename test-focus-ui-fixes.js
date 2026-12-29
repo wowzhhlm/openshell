@@ -31,7 +31,7 @@ assert(!/\.scroll-bottom \{/.test(css), '不应残留下箭头按钮样式');
 assert(/function applySidebar\(\)/.test(js) && /function toggleSidebar\(\)/.test(js), '应实现会话栏折叠逻辑');
 assert(/bind\('sidebar-handle', toggleSidebar\)/.test(js), '分界线按钮应绑定切换');
 assert(/sidebarHidden/.test(js), '折叠状态应持久化到偏好设置');
-assert(/sidebarHidden: !!getPrefs\(\)\.sidebarHidden/.test(js), '保存设置时不能丢失折叠状态');
+assert(/sidebarHidden: !!prev\.sidebarHidden/.test(js) && /\.\.\.prev,/.test(js), '保存设置时应合并保留折叠状态');
 assert(!/function scrollToLatest\(\)/.test(js), '不应残留旧的右下角按钮逻辑');
 assert(/function addScrollArrows\(/.test(js) && /term\.scrollLines\(-1\)/.test(js), '应实现上箭头向上翻看历史');
 assert(/sb\.appendChild\(make\('up'\)\)/.test(js) && /sb\.appendChild\(make\('down'\)\)/.test(js), '上下两个箭头都应加入滚动条');

@@ -4,6 +4,7 @@ const Fmt = window.SessionFormat;
 const Terminal = window.Terminal;
 const _FitAddonGlobal = window.FitAddon;
 const FitAddon = (_FitAddonGlobal && _FitAddonGlobal.FitAddon) || _FitAddonGlobal;
+const TTools = window.TerminalTools;   // 2.4：查找 / 高亮 / 快速命令纯逻辑工具
 
 const SESSIONS_KEY = 'openshell.sessions.v1';
 const PREFS_KEY = 'openshell.prefs.v1';
@@ -19,6 +20,8 @@ let scriptRunning = false;
 let selectedSessionId = null;
 let batchImportFiles = [];
 let outputPaths = { root: 'D:\\openshell', exports: 'D:\\openshell\\导出', downloads: 'D:\\openshell\\下载', reports: 'D:\\openshell\\报告' };
+/* 2.4 终端工具状态：查找栏 */
+let findState = { query: '', caseSensitive: false, matches: [], index: -1, tabId: null };
 
 function loadJSON(key, fallback) {
   try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; } catch { return fallback; }
@@ -593,7 +596,9 @@ function makeTerminal(tab) {
     scrollback: getPrefs().scrollback || 5000,
     cursorBlink: true,
     rightClickSelectsWord: false,
-    theme: terminalTheme(getPrefs().theme)
+    theme: terminalTheme(getPrefs().theme),
+    // 查找栏与关键字高亮使用 registerMarker / registerDecoration（xterm 标记为 proposed API）
+    allowProposedApi: true
   });
   const fit = new FitAddon();
   term.loadAddon(fit);
@@ -606,6 +611,11 @@ function makeTerminal(tab) {
   });
   tab.term = term;
   tab.fit = fit;
+  // 2.4：输出解析 / 滚动后刷新关键字高亮（防抖，仅当前可见标签），并初始化装饰集合
+  tab.hlDecos = [];
+  tab.findDecos = [];
+  try { term.onWriteParsed(() => scheduleHighlights(tab)); } catch (_) {}
+  try { term.onScroll(() => scheduleHighlights(tab)); } catch (_) {}
 
   // 终端右键菜单：复制/粘贴/全选/清屏/重连
   term.element.addEventListener('contextmenu', (e) => {
@@ -672,9 +682,9 @@ async function pasteToTerm(tab) {
   let text = '';
   try { text = await api.readClipboard(); } catch (_) {}
   if (!text) { status('剪贴板为空'); return; }
-  if (t.type === 'local') api.localWrite(t.id, text);
-  else if (t.ftp) { status('FTP 标签不支持命令粘贴'); return; }
-  else api.sshWrite(t.id, text);
+  if (t.ftp) { status('FTP 标签不支持命令粘贴'); return; }
+  if (!isTextTerminal(t)) { status('当前标签不支持命令输入'); return; }
+  writeToTab(t, text);
   t.term.focus();
   status(`已粘贴 ${text.length} 个字符`);
 }
@@ -722,12 +732,19 @@ function createTab(name, type = 'ssh') {
   return tab;
 }
 function activateTab(id) {
+  // 查找结果属于发起查找时的标签；切到其它标签时收起查找栏，避免"查找 A 标签、跳转 B 标签"
+  if (findState.tabId && findState.tabId !== id && typeof resetFind === 'function') resetFind();
   activeTabId = id;
   tabs.forEach((t, key) => {
     const on = key === id;
     t.slot.classList.toggle('active', on);
     t.el.classList.toggle('active', on);
-    if (on) setTimeout(() => { try { t.fit.fit(); t.term.focus(); } catch {} }, 10);
+    if (on) {
+      setTimeout(() => { try { t.fit.fit(); t.term.focus(); } catch {} }, 10);
+      scheduleHighlights(t);
+    } else if (typeof clearHighlightDecos === 'function') {
+      clearHighlightDecos(t);
+    }
   });
 }
 async function closeTab(id) {
@@ -923,7 +940,7 @@ async function connectIntoTab(tab, session, protocol) {
     term.writeln(`${cyan}◆ 第 ${tab.attempts} 次连接尝试${reset} ${dim}${new Date().toLocaleTimeString()}${reset}`);
     term.writeln('\x1b[90m────────────────────────────────────────\x1b[0m');
   } else {
-    let ver = '2.3';
+    let ver = '2.4';
     try { ver = await api.appVersion(); } catch (_) {}
     term.writeln(`${cyan}OpenShell ${ver}${reset} · ${protocol.toUpperCase()}`);
     term.writeln('Copyright (c) 2026 OpenShell contributors. All rights reserved.');
@@ -935,7 +952,7 @@ async function connectIntoTab(tab, session, protocol) {
   // 释放旧的数据监听，避免重连后重复绑定导致输入被发送两次
   if (tab.onDataDisposable) { try { tab.onDataDisposable.dispose(); } catch {} }
   tab.onDataDisposable = term.onData((data) => {
-    api.sshWrite(tab.id, data);
+    writeToTab(tab, data);
     if (logging.enabled && logging.logInput && api.logWrite) {
       api.logWrite(tab.id, data, { session: tab.session, logging });
     }
@@ -1106,7 +1123,7 @@ async function connectSession(session) {
     term.writeln('\x1b[2m输入 exit 退出；本地终端直接在你的电脑上执行命令。\x1b[0m\r\n');
     status('正在启动本地终端…');
     tab.onDataDisposable = term.onData((data) => {
-      api.localWrite(tab.id, data);
+      writeToTab(tab, data);
       if (session.logging && session.logging.enabled && session.logging.logInput && api.logWrite) {
         api.logWrite(tab.id, data, { session: tab.session, logging: session.logging });
       }
@@ -1204,6 +1221,7 @@ async function loadSftpDir(tab, dir) {
       const isDir = !!(entry.attrs.mode & 0o040000);
       const row = document.createElement('div');
       row.className = 'sftp-row' + (isDir ? ' dir' : '');
+      row.dataset.name = String(entry.filename).toLowerCase();
       const icon = document.createElement('span');
       icon.className = 'icon';
       icon.textContent = isDir ? '📁' : '📄';
@@ -1224,6 +1242,7 @@ async function loadSftpDir(tab, dir) {
       row.ondblclick = () => { if (isDir) loadSfptdirSafe(tab, posixJoin(tab.cwd, entry.filename)); };
       host.appendChild(row);
     });
+    applySftpFilter();
   } catch (e) {
     if (tab.sftpSeq !== mySeq || activeTabId !== tab.id) return;
     $('sftp-list').textContent = '';
@@ -1302,7 +1321,7 @@ async function openSerialTab(session) {
     tab.serialWriter = writer;
     tab.serialReading = true;
     tab.onDataDisposable = tab.term.onData((data) => {
-      writer.write(new TextEncoder().encode(data)).catch(() => {});
+      writeToTab(tab, data);
       if (logging.enabled && logging.logInput && api.logWrite) api.logWrite(tab.id, data, meta);
     });
     // 把 reader 暴露到 tab 上，关闭标签时可主动 cancel()，唤醒永久 pending 的 read()
@@ -1370,6 +1389,7 @@ function openSettings() {
   $('s-scrollback').value = p.scrollback;
   if ($('s-copyonselect')) $('s-copyonselect').checked = !!p.copyOnSelect;
   if ($('s-logdefault')) $('s-logdefault').checked = !!p.loggingDefault;
+  if ($('s-highlights')) $('s-highlights').value = typeof p.highlightsText === 'string' ? p.highlightsText : '';
   $('settings-modal').classList.remove('hidden');
 }
 
@@ -2033,6 +2053,9 @@ const menuActions = {
   },
   'disconnect-current': () => { const t = currentTab(); if (t && t.type === 'ssh') { api.sshDisconnect(t.id); status('已断开当前连接'); } else alert('当前标签没有 SSH 连接。'); },
   'close-current': () => { if (activeTabId) closeTab(activeTabId); },
+  'find': () => openFind(),
+  'quickcmd-toggle': () => toggleQuickBar(),
+  'sync-input': () => setSyncInput(!getPrefs().syncInput),
   'sftp-toggle': toggleSftp,
   'forwarding': () => { renderForwarding(); $('forward-modal').classList.remove('hidden'); },
   'serial': openSerialTab,
@@ -2048,7 +2071,7 @@ const menuActions = {
   'font-larger': () => { const p = getPrefs(); p.fontSize = Math.min(24, (p.fontSize || 14) + 1); saveJSON(PREFS_KEY, p); applyPrefs(); },
   'font-smaller': () => { const p = getPrefs(); p.fontSize = Math.max(10, (p.fontSize || 14) - 1); saveJSON(PREFS_KEY, p); applyPrefs(); },
   'about': async () => {
-    let ver = '2.3';
+    let ver = '2.4';
     try { ver = await api.appVersion(); } catch (_) {}
     const mode = outputPaths.portable ? '免安装模式（数据随程序目录）' : '标准模式';
     alert(`openshell ${ver}\n开源 · 多协议 · 无注册 · 无有效期\n\n运行模式：${mode}\n默认输出目录：\n${outputPaths.root}\n\n许可证：MIT`);
@@ -2086,16 +2109,22 @@ document.addEventListener('keydown', (e) => {
 });
 bind('btn-settings', openSettings);
 $('btn-settings-save').onclick = () => {
+  // 以现有偏好为基底合并，避免新增字段（高亮集 / 快速命令 / 同步输入 / 侧栏状态）被覆盖丢失
+  const prev = getPrefs();
   saveJSON(PREFS_KEY, {
+    ...prev,
     theme: $('s-theme').value,
     fontSize: Math.min(24, Math.max(10, Number($('s-fontsize').value) || 14)),
     scrollback: Math.min(50000, Math.max(1000, Number($('s-scrollback').value) || 5000)),
     copyOnSelect: $('s-copyonselect') ? $('s-copyonselect').checked : false,
     loggingDefault: $('s-logdefault') ? $('s-logdefault').checked : false,
-    sidebarHidden: !!getPrefs().sidebarHidden
+    highlightsText: $('s-highlights') ? $('s-highlights').value : (prev.highlightsText || ''),
+    sidebarHidden: !!prev.sidebarHidden
   });
   applyPrefs();
+  if (typeof refreshAllHighlights === 'function') refreshAllHighlights();
   $('settings-modal').classList.add('hidden');
+  status('设置已保存');
 };
 
 bind('btn-forwarding', () => { renderForwarding(); $('forward-modal').classList.remove('hidden'); });
@@ -2168,8 +2197,10 @@ $('btn-sftp-download').onclick = async () => {
   const savePath = await api.saveFile(entry.filename);
   if (!savePath) return;
   try {
-    await api.sftpDownload(tabId, remotePath(entry.filename, dir), savePath);
-    status(`已下载 ${entry.filename}`);
+    const res = await api.sftpDownload(tabId, remotePath(entry.filename, dir), savePath);
+    if (res && res.skipped) status(`${entry.filename} 已完整存在，无需重复下载`);
+    else if (res && res.resumed) status(`已续传下载 ${entry.filename}（共 ${formatBytes(res.bytes)}）`);
+    else status(`已下载 ${entry.filename}`);
   } catch (err) { alert('下载失败：' + (err.message || String(err))); status('下载失败'); }
 };
 $('btn-sftp-delete').onclick = async () => {
@@ -2364,12 +2395,322 @@ $('btn-deploy-do').onclick = async () => {
   } catch (e) { $('deploy-result').textContent = '下发失败：' + (e.message || e); status('配置下发失败'); }
 };
 
+/* ======================================================================
+   2.4 终端效率工具（clean-room 实现，对标公开产品特性：查找栏 / 关键字高亮集 /
+   快速命令栏 / 多终端同步输入 / SFTP 名称过滤与断点续传）
+   ====================================================================== */
+
+/* ---------- 公共：可输入终端判定与统一写入（同步输入广播） ---------- */
+function isTextTerminal(tab) {
+  return !!tab && !!tab.term && (tab.type === 'ssh' || tab.type === 'local' || tab.type === 'serial');
+}
+function sendRawToTab(tab, data) {
+  if (tab.type === 'local') api.localWrite(tab.id, data);
+  else if (tab.type === 'ssh') api.sshWrite(tab.id, data);
+  else if (tab.type === 'serial') {
+    if (tab.serialWriter) tab.serialWriter.write(new TextEncoder().encode(data)).catch(() => {});
+  }
+}
+/* 所有键盘输入 / 粘贴统一经此发送。同步输入开启时：仅当前活动标签的输入广播到其它已连接终端。 */
+function writeToTab(tab, data) {
+  if (!tab || !data || !isTextTerminal(tab)) return;
+  sendRawToTab(tab, data);
+  if (!getPrefs().syncInput) return;
+  if (tab.id !== activeTabId) return;
+  tabs.forEach((t) => {
+    if (t.id === tab.id || !isTextTerminal(t)) return;
+    if (t.connState !== 'connected') return;
+    sendRawToTab(t, data);
+  });
+}
+function setSyncInput(on, silent) {
+  const p = getPrefs();
+  p.syncInput = !!on;
+  saveJSON(PREFS_KEY, p);
+  const btn = $('btn-sync-input');
+  if (btn) {
+    btn.textContent = '同步输入：' + (on ? '开' : '关');
+    btn.classList.toggle('on', !!on);
+  }
+  if (!silent) status(on ? '同步输入已开启：当前标签的输入将广播到所有已连接终端' : '同步输入已关闭');
+}
+
+/* ---------- 关键字高亮集 ---------- */
+function highlightRules() {
+  try { return TTools.parseHighlights(getPrefs().highlightsText); } catch (_) { return []; }
+}
+function disposeDecos(list) {
+  if (!Array.isArray(list)) return;
+  list.forEach((d) => { try { d.dispose(); } catch (_) {} });
+  list.length = 0;
+}
+function clearHighlightDecos(tab) {
+  if (!tab) return;
+  if (tab.hlTimer) { clearTimeout(tab.hlTimer); tab.hlTimer = null; }
+  disposeDecos(tab.hlDecos);
+}
+function applyHighlights(tab) {
+  if (!tab || !tab.term) return;
+  disposeDecos(tab.hlDecos);
+  if (tab.id !== activeTabId) return;           // 只为当前可见标签着色，避免后台标签无谓开销
+  const rules = highlightRules();
+  if (!rules.length) return;
+  try {
+    const term = tab.term;
+    const buf = term.buffer.active;
+    const cursorAbs = buf.baseY + buf.cursorY;
+    const top = buf.viewportY;
+    const bottom = Math.min(buf.length - 1, top + term.rows - 1);
+    let count = 0;
+    for (let row = top; row <= bottom && count < 400; row++) {
+      const line = buf.getLine(row);
+      if (!line) continue;
+      const text = line.translateToString(true);
+      if (!text) continue;
+      for (const rule of rules) {
+        const needle = rule.text.toLowerCase();
+        if (!needle) continue;
+        const hay = text.toLowerCase();
+        let from = 0;
+        while (count < 400) {
+          const idx = hay.indexOf(needle, from);
+          if (idx < 0) break;
+          const marker = term.registerMarker(row - cursorAbs);
+          if (marker) {
+            const deco = term.registerDecoration({
+              marker, x: idx, width: needle.length,
+              backgroundColor: rule.color, foregroundColor: '#0b0f14', layer: 'top'
+            });
+            if (deco) tab.hlDecos.push(deco);
+          }
+          count++;
+          from = idx + needle.length;
+        }
+      }
+    }
+  } catch (_) {}
+}
+function scheduleHighlights(tab) {
+  if (!tab || !tab.term) return;
+  if (!getPrefs().highlightsText) { if (tab.hlDecos && tab.hlDecos.length) clearHighlightDecos(tab); return; }
+  if (tab.hlTimer) clearTimeout(tab.hlTimer);
+  tab.hlTimer = setTimeout(() => {
+    tab.hlTimer = null;
+    if (tabs.has(tab.id)) applyHighlights(tab);
+  }, 120);
+}
+function refreshAllHighlights() {
+  tabs.forEach((t) => {
+    clearHighlightDecos(t);
+    if (t.id === activeTabId) applyHighlights(t);
+  });
+}
+
+/* ---------- 快速命令栏 ---------- */
+function quickCommandList() {
+  const p = getPrefs();
+  const raw = typeof p.quickCommands === 'string' ? p.quickCommands : undefined;
+  try { return TTools.parseQuickCommands(raw === undefined ? TTools.DEFAULT_QUICK_COMMANDS : raw); }
+  catch (_) { return []; }
+}
+function renderQuickBar() {
+  const host = $('quickcmd-list');
+  if (!host) return;
+  host.textContent = '';
+  quickCommandList().forEach((c) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'quickcmd-btn';
+    b.textContent = c.label;
+    b.title = c.text;
+    b.onclick = () => sendQuickCommand(c.text, c.label);
+    host.appendChild(b);
+  });
+}
+function sendQuickCommand(text, label) {
+  const tab = currentTab();
+  if (!isTextTerminal(tab)) { status('请先切换到可输入的终端标签'); return; }
+  writeToTab(tab, text + '\r');
+  try { tab.term.focus(); } catch (_) {}
+  status('[快速命令] ' + (label || text));
+}
+function refitActive() {
+  const t = currentTab();
+  if (t) setTimeout(() => { try { t.fit.fit(); } catch (_) {} }, 30);
+}
+function toggleQuickBar(force) {
+  const bar = $('quickcmd-bar');
+  if (!bar) return;
+  const show = typeof force === 'boolean' ? force : bar.classList.contains('hidden');
+  bar.classList.toggle('hidden', !show);
+  if (show) renderQuickBar();
+  refitActive();
+}
+function openQuickCmdModal() {
+  const p = getPrefs();
+  $('qc-text').value = typeof p.quickCommands === 'string'
+    ? p.quickCommands
+    : quickCommandList().map((c) => c.label + ' = ' + c.text).join('\n');
+  $('quickcmd-modal').classList.remove('hidden');
+}
+function saveQuickCommands() {
+  const p = getPrefs();
+  p.quickCommands = $('qc-text').value;
+  saveJSON(PREFS_KEY, p);
+  $('quickcmd-modal').classList.add('hidden');
+  renderQuickBar();
+  status('快速命令已保存');
+}
+
+/* ---------- 终端查找栏 ---------- */
+function disposeFindDecos(tab) {
+  if (tab) disposeDecos(tab.findDecos);
+}
+function resetFind() {
+  const tab = findState.tabId ? tabs.get(findState.tabId) : null;
+  if (tab) {
+    disposeFindDecos(tab);
+    try { tab.term.clearSelection(); } catch (_) {}
+  }
+  findState = { query: '', caseSensitive: false, matches: [], index: -1, tabId: null };
+  const bar = $('find-bar');
+  if (bar) bar.classList.add('hidden');
+}
+function closeFind() {
+  resetFind();
+  const tab = currentTab();
+  if (tab && tab.term) { try { tab.term.focus(); } catch (_) {} }
+}
+function openFind() {
+  const tab = currentTab();
+  if (!tab || !tab.term) { status('请先打开一个终端标签'); return; }
+  $('find-bar').classList.remove('hidden');
+  const input = $('find-input');
+  setTimeout(() => { try { input.focus(); input.select(); } catch (_) {} }, 10);
+}
+function bufferLines(term) {
+  const buf = term.buffer.active;
+  const lines = [];
+  for (let i = 0; i < buf.length; i++) {
+    const l = buf.getLine(i);
+    lines.push(l ? l.translateToString(true) : '');
+  }
+  return lines;
+}
+function runFind() {
+  const tab = currentTab();
+  if (!tab || !tab.term) return;
+  const prevTab = findState.tabId ? tabs.get(findState.tabId) : null;
+  if (prevTab && prevTab !== tab) disposeFindDecos(prevTab);
+  disposeFindDecos(tab);
+  try { tab.term.clearSelection(); } catch (_) {}
+
+  const query = $('find-input').value;
+  const caseSensitive = !!$('find-case').checked;
+  let matches = [];
+  try { matches = query ? TTools.findMatches(bufferLines(tab.term), query, { caseSensitive }) : []; }
+  catch (_) { matches = []; }
+  findState = { query, caseSensitive, matches, index: -1, tabId: tab.id };
+
+  // 所有匹配项用黄色装饰高亮（最多 500 个），当前项由终端选区标出
+  try {
+    const buf = tab.term.buffer.active;
+    const cursorAbs = buf.baseY + buf.cursorY;
+    matches.slice(0, 500).forEach((m) => {
+      const marker = tab.term.registerMarker(m.row - cursorAbs);
+      if (!marker) return;
+      const d = tab.term.registerDecoration({
+        marker, x: m.col, width: m.len,
+        backgroundColor: '#facc15', foregroundColor: '#111827', layer: 'top'
+      });
+      if (d) tab.findDecos.push(d);
+    });
+  } catch (_) {}
+
+  if (!matches.length) {
+    $('find-count').textContent = query ? '0/0' : '';
+    status(query ? '未找到「' + query + '」' : '');
+    return;
+  }
+  // 起点：视口顶部及之后的第一处；若没有则回到第一处
+  const top = tab.term.buffer.active.viewportY;
+  const k = matches.findIndex((m) => m.row >= top);
+  findState.index = k >= 0 ? k : 0;
+  focusMatch(tab);
+}
+function focusMatch(tab) {
+  const m = findState.matches[findState.index];
+  if (!m) return;
+  try {
+    tab.term.select(m.col, m.row, m.len);
+    tab.term.scrollToLine(Math.max(0, m.row - 2));
+  } catch (_) {}
+  $('find-count').textContent = (findState.index + 1) + '/' + findState.matches.length;
+}
+function stepFind(delta) {
+  const tab = findState.tabId ? tabs.get(findState.tabId) : null;
+  if (!tab || !tab.term || !findState.matches.length) return;
+  const n = findState.matches.length;
+  findState.index = ((findState.index + delta) % n + n) % n;
+  focusMatch(tab);
+}
+
+/* ---------- SFTP 名称过滤 ---------- */
+function applySftpFilter() {
+  const el = $('sftp-filter');
+  const q = (el && el.value || '').trim().toLowerCase();
+  document.querySelectorAll('#sftp-list .sftp-row').forEach((row) => {
+    const name = row.dataset.name || '';
+    if (!name) { row.style.display = ''; return; }   // ".." 与提示行始终显示
+    row.style.display = (!q || name.includes(q)) ? '' : 'none';
+  });
+}
+
+function initTerminalTools() {
+  setSyncInput(!!getPrefs().syncInput, true);
+  renderQuickBar();
+
+  // 查找栏
+  const findInput = $('find-input');
+  if (findInput) {
+    findInput.addEventListener('input', runFind);
+    findInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1); }
+      else if (e.key === 'Escape') { e.preventDefault(); closeFind(); }
+    });
+  }
+  if ($('find-case')) $('find-case').addEventListener('change', runFind);
+  if ($('find-next')) $('find-next').onclick = () => stepFind(1);
+  if ($('find-prev')) $('find-prev').onclick = () => stepFind(-1);
+  if ($('find-close')) $('find-close').onclick = closeFind;
+
+  // Ctrl+F 打开查找栏（捕获阶段拦截，避免 ^F 被发送到远端 Shell）
+  document.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey)) return;
+    if ((e.key || '').toLowerCase() !== 'f') return;
+    const t = e.target;
+    if (t && t.closest && (t.closest('.modal') || t.id === 'find-input' || t.id === 'session-filter' || t.id === 'sftp-filter')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openFind();
+  }, true);
+
+  // 快速命令栏
+  if ($('btn-quickcmd-edit')) $('btn-quickcmd-edit').onclick = openQuickCmdModal;
+  if ($('btn-quickcmd-close')) $('btn-quickcmd-close').onclick = () => toggleQuickBar(false);
+  if ($('btn-qc-save')) $('btn-qc-save').onclick = saveQuickCommands;
+  if ($('btn-sync-input')) $('btn-sync-input').onclick = () => setSyncInput(!getPrefs().syncInput);
+
+  // SFTP 过滤
+  if ($('sftp-filter')) $('sftp-filter').addEventListener('input', applySftpFilter);
+}
+
 window.addEventListener('resize', () => {
   tabs.forEach((t) => { try { t.fit.fit(); } catch {} });
 });
 
 /* 启动 */
-if (!api || !Fmt || !Terminal || !FitAddon) {
+if (!api || !Fmt || !Terminal || !FitAddon || !TTools) {
   document.body.innerHTML = '<div style="padding:40px;color:#c00">安全层或终端组件未加载：请确认 preload.js、session-format.js 与 xterm 资源已正确安装。</div>';
 } else {
   if (api.outputDirs) {
@@ -2378,13 +2719,14 @@ if (!api || !Fmt || !Terminal || !FitAddon) {
         outputPaths = d;
         if ($('be-dir') && !$('be-dir').value) $('be-dir').value = d.exports;
         const sr = $('status-right');
-        if (sr) sr.textContent = 'openshell 2.3 · MIT · ' + (d.portable ? '免安装模式 · 数据目录 ' + d.root : '输出目录 ' + d.root);
+        if (sr) sr.textContent = 'openshell 2.4 · MIT · ' + (d.portable ? '免安装模式 · 数据目录 ' + d.root : '输出目录 ' + d.root);
       }
     }).catch(() => {});
   }
   renderSessions();
   applyPrefs();
   applySidebar();
+  initTerminalTools();
   // 会话参数编辑：常规 / 串口 / RLOGIN / RDP / 保持活动 / 日志标签切换
   initSessionTabs();
   // 所有模态框（新建会话、设置、密码框等）支持按住标题栏拖动
