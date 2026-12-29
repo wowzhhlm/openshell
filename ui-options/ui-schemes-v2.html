@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>openshell UI 重设计 · 四版极简方案</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page-bg: #eef0f2;
+    --page-card: #ffffff;
+    --page-ink: #1b2026;
+    --page-muted: #58616c;
+    --page-line: #dde1e6;
+    --page-accent: #1f5fef;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--page-bg);
+    color: var(--page-ink);
+    font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    font-size: 13px; line-height: 1.6;
+    padding: 26px 28px 40px;
+  }
+  button { font: inherit; cursor: pointer; }
+  .mono { font-family: Consolas, "Cascadia Mono", Menlo, monospace; }
+
+  .page { max-width: 1400px; margin: 0 auto; }
+  .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; flex-wrap: wrap; margin-bottom: 18px; }
+  .eyebrow { font-size: 11px; letter-spacing: .14em; color: var(--page-muted); margin-bottom: 5px; }
+  .page-head h1 { margin: 0 0 6px; font-size: 23px; font-weight: 700; letter-spacing: -.01em; }
+  .page-head p { margin: 0; color: var(--page-muted); font-size: 12.5px; max-width: 900px; }
+  .page-head p b { color: var(--page-ink); font-weight: 600; }
+
+  .scheme-switch { display: flex; gap: 4px; background: #e1e5ea; padding: 4px; border-radius: 10px; flex-wrap: wrap; }
+  .scheme-btn {
+    border: 0; background: transparent; color: #414b57;
+    padding: 7px 13px; border-radius: 7px; font-size: 12.5px;
+    display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+    transition: background .15s, color .15s;
+  }
+  .scheme-btn .k {
+    display: inline-grid; place-items: center; width: 18px; height: 18px;
+    border-radius: 5px; background: #cbd2da; color: #303a46; font-size: 11px; font-weight: 700;
+  }
+  .scheme-btn .rec { font-size: 10.5px; color: #1a7f37; font-weight: 600; }
+  .scheme-btn:hover { color: #10161d; }
+  .scheme-btn[aria-selected="true"] { background: #1f2630; color: #ffffff; }
+  .scheme-btn[aria-selected="true"] .k { background: #ffffff; color: #1f2630; }
+  .scheme-btn[aria-selected="true"] .rec { color: #7ee2a8; }
+  .scheme-btn:focus-visible, .scheme-switch:focus-visible { outline: 2px solid var(--page-accent); outline-offset: 2px; }
+
+  .stage { display: grid; grid-template-columns: minmax(0, 1fr) 306px; gap: 20px; align-items: start; }
+  .mock-scroll {
+    overflow-x: auto; padding: 12px; background: var(--page-card);
+    border: 1px solid var(--page-line); border-radius: 14px;
+  }
+  .mock-holder { min-width: 780px; }
+
+  .spec {
+    background: var(--page-card); border: 1px solid var(--page-line); border-radius: 14px;
+    padding: 18px 18px 16px;
+  }
+  .spec-head { display: flex; align-items: flex-start; gap: 11px; margin-bottom: 12px; }
+  .spec-key {
+    flex: none; display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px;
+    background: #1f2630; color: #ffffff; font-size: 13px; font-weight: 700;
+  }
+  .spec h2 { margin: 0 0 2px; font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+  .spec-head p { margin: 0; color: var(--page-muted); font-size: 12px; }
+  .tokens { margin: 0 0 12px; padding: 0; }
+  .tokens > div { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px; padding: 6px 0; border-top: 1px solid #edf0f3; }
+  .tokens dt { margin: 0; color: var(--page-muted); font-size: 11.5px; }
+  .tokens dd { margin: 0; font-size: 12px; color: var(--page-ink); }
+  .tokens dd .hex { font-family: Consolas, "Cascadia Mono", Menlo, monospace; font-size: 11px; white-space: nowrap; }
+  .sw {
+    display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 3px 0 0;
+    vertical-align: -1px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .16);
+  }
+  .sw-gap { display: inline-block; width: 6px; }
+  .points { margin: 0 0 12px; padding: 0 0 0 16px; color: #2a323c; font-size: 12.5px; }
+  .points li { margin-bottom: 6px; }
+  .points li:last-child { margin-bottom: 0; }
+  .fit { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 8px; padding-top: 8px; margin-top: 2px; border-top: 1px solid #edf0f3; font-size: 12px; }
+  .fit span { color: var(--page-muted); }
+  .fit + .fit { margin-top: 6px; border-top: 0; padding-top: 0; }
+
+  /* ===================== 通用窗口骨架 ===================== */
+  .scheme { display: none; }
+  .scheme.active { display: block; }
+
+  .win {
+    height: 596px; display: flex; flex-direction: column; overflow: hidden; position: relative;
+    background: var(--w-bg); color: var(--w-text);
+    border: 1px solid var(--w-border2); border-radius: 10px;
+    font-size: 13px; line-height: 1.45;
+  }
+  .win .ic { flex: none; }
+
+  .tb {
+    flex: 0 0 44px; display: flex; align-items: center; gap: 4px;
+    padding: 0 12px 0 14px; background: var(--w-chrome); border-bottom: 1px solid var(--w-border);
+  }
+  .brandmini { font-weight: 700; font-size: 13px; letter-spacing: .01em; margin-right: 10px; white-space: nowrap; }
+  .menu { display: flex; align-items: center; gap: 1px; min-width: 0; }
+  .menu span { padding: 5px 8px; border-radius: 5px; font-size: 12.5px; color: var(--w-text); opacity: .86; white-space: nowrap; }
+  .menu span:hover { background: var(--w-hover); opacity: 1; }
+  .tb-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .pbtn {
+    display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px;
+    border-radius: 6px; background: var(--w-btn-bg); color: var(--w-btn-text);
+    font-size: 12.5px; font-weight: 600; white-space: nowrap;
+  }
+  .pbtn:hover { filter: brightness(1.06); }
+
+  .body { flex: 1; min-height: 0; display: flex; }
+
+  /* ---- 会话侧栏 ---- */
+  .side { width: 212px; flex: 0 0 212px; display: flex; flex-direction: column; min-height: 0; background: var(--w-side); border-right: 1px solid var(--w-border); }
+  .side-top { padding: 10px 10px 4px; }
+  .search {
+    display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px;
+    border: 1px solid var(--w-border2); border-radius: 6px; background: var(--w-bg);
+    color: var(--w-muted); font-size: 12px;
+  }
+  .search kbd {
+    margin-left: auto; font-family: Consolas, "Cascadia Mono", Menlo, monospace; font-size: 10.5px;
+    padding: 0 4px; border: 1px solid var(--w-border2); border-radius: 4px; color: var(--w-muted);
+  }
+  .glabel { padding: 10px 12px 3px; font-size: 11px; color: var(--w-muted); }
+  .slist { flex: 1; min-height: 0; padding: 0 6px; overflow: hidden; }
+  .row {
+    display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; column-gap: 7px; align-items: center;
+    padding: 5px 7px; border-radius: 6px; margin-bottom: 2px;
+  }
+  .row:hover { background: var(--w-hover); }
+  .row.on { background: var(--w-accent-soft); box-shadow: inset 2px 0 0 var(--w-accent); }
+  .rname { font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row.on .rname { color: var(--w-accent-ink); font-weight: 600; }
+  .rproto { font-family: Consolas, "Cascadia Mono", Menlo, monospace; font-size: 10px; letter-spacing: .04em; color: var(--w-muted); text-transform: uppercase; white-space: nowrap; }
+  .rhost { grid-column: 2 / 4; font-family: Consolas, "Cascadia Mono", Menlo, monospace; font-size: 10.5px; color: var(--w-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
+  .dot.ok { background: var(--w-green); }
+  .dot.idle { width: 8px; height: 8px; border: 1.5px solid var(--w-muted); background: transparent; }
+  .side-foot { display: flex; align-items: center; gap: 14px; padding: 8px 12px; border-top: 1px solid var(--w-border); font-size: 12px; color: var(--w-muted); }
+  .side-foot span:hover { color: var(--w-accent-ink); }
+
+  /* ---- 主区：标签 + 终端 ---- */
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--w-term); }
+  .tabs { flex: 0 0 32px; display: flex; align-items: stretch; background: var(--w-tabstrip); border-bottom: 1px solid var(--w-border); }
+  .tab { display: flex; align-items: center; gap: 6px; padding: 0 10px 0 12px; font-size: 12.5px; color: var(--w-muted); border-right: 1px solid var(--w-border); white-space: nowrap; }
+  .tab:hover { color: var(--w-text); }
+  .tab.active { background: var(--w-tabactive); color: var(--w-text); font-weight: 600; box-shadow: inset 0 2px 0 var(--w-accent); }
+  .tab .dot { width: 6px; height: 6px; }
+  .tab .tx { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; color: var(--w-muted); }
+  .tab .tx:hover { background: var(--w-hover); }
+  .tab-plus { display: grid; place-items: center; width: 30px; color: var(--w-muted); }
+  .grow { flex: 1; }
+  .tabmeta { display: flex; align-items: center; gap: 7px; padding: 0 12px; font-size: 11px; color: var(--w-muted); white-space: nowrap; }
+
+  .term {
+    flex: 1; min-height: 0; position: relative; padding: 12px 16px;
+    background: var(--w-term); color: var(--w-term-text);
+    font-family: Consolas, "Cascadia Mono", Menlo, monospace; font-size: 12px; line-height: 1.75; overflow: hidden;
+  }
+  .tl { white-space: pre; }
+  .tl.dim { color: var(--w-dim); }
+  .ps1 { color: var(--w-green); }
+  .pu { color: var(--w-term-text); }
+  .path { color: var(--w-path); }
+  .okc { color: var(--w-green); }
+  .prompt-line { position: relative; white-space: nowrap; }
+  .typed { color: var(--w-term-text); }
+  .cursor { display: inline-block; width: 7px; height: 14px; background: var(--w-term-text); vertical-align: -2px; margin-left: 1px; opacity: .8; animation: blink 1.2s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* ---- 命令补全候选菜单 ---- */
+  .cmp {
+    position: absolute; left: 0; top: calc(100% + 6px); width: 430px; z-index: 4;
+    background: var(--cmp-bg); border: 1px solid var(--cmp-border); border-radius: 8px;
+    box-shadow: var(--cmp-shadow); padding: 4px;
+    font-family: Consolas, "Cascadia Mono", Menlo, monospace; font-size: 11.5px; line-height: 1.5; color: var(--w-text);
+    white-space: normal;
+  }
+  .cmp-row { display: flex; align-items: baseline; gap: 10px; padding: 4px 9px; border-radius: 5px; }
+  .cmp-row.sel { background: var(--cmp-sel); box-shadow: inset 2px 0 0 var(--w-accent); }
+  .cmd { flex: none; width: 126px; white-space: nowrap; }
+  .cmd b { color: var(--w-accent-ink); font-weight: 700; }
+  .desc { flex: 1; min-width: 0; font-family: "Segoe UI", "Microsoft YaHei", sans-serif; font-size: 11.5px; color: var(--w-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cat { flex: none; font-family: "Segoe UI", "Microsoft YaHei", sans-serif; font-size: 10.5px; color: var(--w-muted); white-space: nowrap; }
+  .cat.oe { color: var(--w-accent-ink); }
+  .cmp-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 3px; padding: 5px 9px 2px; border-top: 1px solid var(--cmp-foot); font-family: "Segoe UI", "Microsoft YaHei", sans-serif; font-size: 10.5px; color: var(--w-muted); }
+
+  /* ---- 底部状态栏 ---- */
+  .status {
+    flex: 0 0 26px; display: flex; align-items: center; gap: 14px;
+    padding: 0 12px; background: var(--w-chrome); border-top: 1px solid var(--w-border);
+    font-size: 11.5px; color: var(--w-text); white-space: nowrap;
+  }
+  .status .dim { color: var(--w-muted); }
+  .stbtn { display: inline-flex; align-items: center; gap: 4px; color: var(--w-muted); }
+  .stbtn b { font-weight: 600; color: var(--w-muted); }
+  .stbtn b.on { color: var(--w-accent-ink); }
+
+  /* ===================== 配色：A 纸白（浅色） ===================== */
+  .scheme-a {
+    --w-bg: #ffffff; --w-chrome: #ffffff; --w-side: #f6f7f9; --w-term: #ffffff; --w-tabstrip: #f6f7f9; --w-tabactive: #ffffff;
+    --w-text: #1f2328; --w-muted: #57606a; --w-term-text: #1f2328; --w-dim: #5c6670;
+    --w-border: #e3e6ea; --w-border2: #c2c9d1;
+    --w-accent: #2563eb; --w-accent-ink: #1d4ed8; --w-accent-soft: #ebf2ff; --w-hover: #eef1f5;
+    --w-btn-bg: #2563eb; --w-btn-text: #ffffff;
+    --w-green: #1a7f37; --w-path: #0550ae;
+    --cmp-bg: #ffffff; --cmp-border: #c2c9d1; --cmp-shadow: 0 8px 24px rgba(15, 23, 42, .12);
+    --cmp-sel: #ebf2ff; --cmp-foot: #e3e6ea;
+  }
+
+  /* ===================== 配色：B 石墨（深色） ===================== */
+  .scheme-b, .scheme-d {
+    --w-bg: #1a1c20; --w-chrome: #202327; --w-side: #1a1c20; --w-term: #121417; --w-tabstrip: #1a1c20; --w-tabactive: #121417;
+    --w-text: #e6e8eb; --w-muted: #9ba1aa; --w-term-text: #e6e8eb; --w-dim: #8b949e;
+    --w-border: #2e3238; --w-border2: #3f454d;
+    --w-accent: #5aa2ff; --w-accent-ink: #9cc6ff; --w-accent-soft: rgba(90, 162, 255, .16); --w-hover: rgba(255, 255, 255, .05);
+    --w-btn-bg: #2f6fed; --w-btn-text: #ffffff;
+    --w-green: #7ee787; --w-path: #79c0ff;
+    --cmp-bg: #1c1f24; --cmp-border: #3f454d; --cmp-shadow: 0 12px 32px rgba(0, 0, 0, .5);
+    --cmp-sel: rgba(90, 162, 255, .16); --cmp-foot: #2e3238;
+  }
+
+  /* ===================== 配色：C 终端优先（浅色，紧凑顶栏） ===================== */
+  .scheme-c {
+    --w-bg: #ffffff; --w-chrome: #f3f4f6; --w-side: #f3f4f6; --w-term: #ffffff; --w-tabstrip: #eceef1; --w-tabactive: #ffffff;
+    --w-text: #1f2328; --w-muted: #57606a; --w-term-text: #1f2328; --w-dim: #5c6670;
+    --w-border: #dde1e6; --w-border2: #c2c9d1;
+    --w-accent: #2563eb; --w-accent-ink: #1d4ed8; --w-accent-soft: #ebf2ff; --w-hover: #e8ebef;
+    --w-btn-bg: #2563eb; --w-btn-text: #ffffff;
+    --w-green: #1a7f37; --w-path: #0550ae;
+    --cmp-bg: #ffffff; --cmp-border: #c2c9d1; --cmp-shadow: 0 8px 24px rgba(15, 23, 42, .12);
+    --cmp-sel: #ebf2ff; --cmp-foot: #e3e6ea;
+  }
+
+  /* ---- C 专属布局 ---- */
+  .scheme-c .tb { flex-basis: 36px; }
+  .scheme-c .tb2 { flex: 0 0 34px; display: flex; align-items: stretch; background: var(--w-tabstrip); border-bottom: 1px solid var(--w-border); }
+  .c-sess {
+    display: inline-flex; align-items: center; gap: 6px; padding: 0 12px;
+    font-size: 12.5px; color: var(--w-text); border-right: 1px solid var(--w-border); white-space: nowrap;
+  }
+  .c-sess:hover { background: var(--w-hover); }
+  .scheme-c .tab { border-right: 1px solid var(--w-border); padding: 0 9px 0 11px; }
+  .scheme-c .tab:not(.active) { border-right-color: transparent; }
+
+  /* ---- D 分屏专属布局 ---- */
+  .scheme-d .tb { flex-basis: 40px; }
+  .scheme-d .side { width: 196px; flex-basis: 196px; }
+  .scheme-d .row { padding: 4px 7px; }
+  .scheme-d .rhost { display: none; }
+  .panes { flex: 1; min-height: 0; display: flex; background: var(--w-term); }
+  .pane { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--w-term); }
+  .phead {
+    flex: 0 0 30px; display: flex; align-items: center; gap: 7px; padding: 0 10px;
+    background: var(--w-tabstrip); border-bottom: 1px solid var(--w-border); font-size: 12px; white-space: nowrap;
+  }
+  .ptitle { font-weight: 600; color: var(--w-text); }
+  .pmeta { font-family: Consolas, "Cascadia Mono", Menlo, monospace; font-size: 10.5px; color: var(--w-muted); overflow: hidden; text-overflow: ellipsis; }
+  .px { color: var(--w-muted); }
+  .pdiv { flex: 0 0 1px; background: var(--w-border2); position: relative; }
+  .pdiv::after { content: ""; position: absolute; top: 50%; left: -2px; width: 5px; height: 30px; border-radius: 3px; background: var(--w-border2); transform: translateY(-50%); }
+  .scheme-d .term { padding: 10px 12px; font-size: 10.5px; line-height: 1.7; }
+  .scheme-d .cmp { width: 100%; font-size: 10.5px; top: auto; bottom: calc(100% + 8px); }
+  .scheme-d .cmd { width: 104px; }
+  .scheme-d .desc { font-size: 10.5px; }
+  .scheme-d .cat, .scheme-d .cmp-foot { font-size: 10px; }
+
+  /* ===================== 页面底部：对照表与自检 ===================== */
+  .compare { margin-top: 22px; background: var(--page-card); border: 1px solid var(--page-line); border-radius: 14px; padding: 16px 18px 14px; }
+  .compare h2 { margin: 0 0 10px; font-size: 15px; font-weight: 700; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 720px; }
+  th, td { text-align: left; padding: 8px 10px; border-top: 1px solid #edf0f3; vertical-align: top; }
+  thead th { border-top: 0; padding-top: 0; color: var(--page-muted); font-weight: 600; font-size: 11.5px; white-space: nowrap; }
+  tbody th { font-weight: 600; white-space: nowrap; }
+  tbody th .k { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: #1f2630; color: #fff; font-size: 11px; margin-right: 6px; vertical-align: -3px; }
+  td .tag { display: inline-block; padding: 0 6px; margin: 0 4px 2px 0; border: 1px solid #d5dae1; border-radius: 4px; font-size: 11px; color: #414b57; white-space: nowrap; }
+  .footnote { margin: 14px 2px 0; color: var(--page-muted); font-size: 11.5px; }
+  .footnote b { color: var(--page-ink); font-weight: 600; }
+
+  @media (max-width: 1180px) {
+    .stage { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 960px) {
+    body { padding: 18px 14px 28px; }
+  }
+  @media (max-width: 720px) {
+    body { padding: 16px 12px 28px; }
+    .page-head h1 { font-size: 19px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="ic-plus" viewBox="0 0 16 16"><path d="M8 3.2v9.6M3.2 8h9.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="ic-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.2 10.2 13.4 13.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="ic-x" viewBox="0 0 16 16"><path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="ic-list" viewBox="0 0 16 16"><path d="M3 4.5h10M3 8h10M3 11.5h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  </defs>
+</svg>
+
+<div class="page">
+  <header class="page-head">
+    <div>
+      <div class="eyebrow">OPENSHELL · UI 重设计（第二版）</div>
+      <h1>简洁、明了、高效——四版极简界面</h1>
+      <p>统一原则：<b>只有一个强调色</b>，无渐变、无毛玻璃、无装饰动效；界面用中文无衬线字体，命令与地址用等宽字体。点击右上角切换，或按键盘 <b>1–4</b>。</p>
+    </div>
+    <div class="scheme-switch" role="tablist" aria-label="选择界面方案">
+      <button class="scheme-btn active" role="tab" id="tab-a" aria-controls="scheme-a" aria-selected="true" data-k="a"><span class="k">A</span>纸白<span class="rec">推荐</span></button>
+      <button class="scheme-btn" role="tab" id="tab-b" aria-controls="scheme-b" aria-selected="false" data-k="b" tabindex="-1"><span class="k">B</span>石墨</button>
+      <button class="scheme-btn" role="tab" id="tab-c" aria-controls="scheme-c" aria-selected="false" data-k="c" tabindex="-1"><span class="k">C</span>终端优先</button>
+      <button class="scheme-btn" role="tab" id="tab-d" aria-controls="scheme-d" aria-selected="false" data-k="d" tabindex="-1"><span class="k">D</span>双栏分屏</button>
+    </div>
+  </header>
+
+  <div class="stage">
+    <div class="mock-scroll">
+      <div class="mock-holder">
+
+        <!-- ============================ 方案 A · 纸白 ============================ -->
+        <section class="scheme scheme-a active" id="scheme-a" role="tabpanel" aria-labelledby="tab-a">
+          <div class="win" role="img" aria-label="方案 A 纸白预览：浅色界面，左侧会话列表，右侧标签与终端，底部状态栏">
+            <div class="tb">
+              <span class="brandmini">openshell</span>
+              <div class="menu">
+                <span>文件</span><span>编辑</span><span>会话</span><span>网络拓扑</span><span>命令查询</span><span>工具</span><span>视图</span><span>帮助</span>
+              </div>
+              <div class="tb-right">
+                <span class="pbtn"><svg class="ic" width="13" height="13"><use href="#ic-plus"/></svg>新建会话</span>
+              </div>
+            </div>
+            <div class="body">
+              <aside class="side">
+                <div class="side-top">
+                  <div class="search"><svg class="ic" width="13" height="13"><use href="#ic-search"/></svg>搜索会话<kbd>Ctrl K</kbd></div>
+                </div>
+                <div class="glabel">生产环境</div>
+                <div class="slist">
+                  <div class="row on"><span class="dot ok"></span><span class="rname">oe-node-01</span><span class="rproto">ssh</span><span class="rhost">root@10.0.0.12</span></div>
+                  <div class="row"><span class="dot ok"></span><span class="rname">db-master</span><span class="rproto">ssh</span><span class="rhost">dba@10.0.0.20</span></div>
+                  <div class="row"><span class="dot idle"></span><span class="rname">web-01</span><span class="rproto">ssh</span><span class="rhost">ops@10.0.0.31</span></div>
+                  <div class="row"><span class="dot idle"></span><span class="rname">堡垒机-01</span><span class="rproto">rdp</span><span class="rhost">10.0.0.1:3389</span></div>
+                  <div class="glabel" style="padding-left:5px">测试环境</div>
+                  <div class="row"><span class="dot idle"></span><span class="rname">test-web-01</span><span class="rproto">sftp</span><span class="rhost">ops@10.0.1.21:22</span></div>
+                  <div class="row"><span class="dot idle"></span><span class="rname">板卡调试串口</span><span class="rproto">serial</span><span class="rhost">COM5 · 115200</span></div>
+                  <div class="row"><span class="dot idle"></span><span class="rname">本地终端</span><span class="rproto">local</span><span class="rhost">cmd.exe</span></div>
+                </div>
+                <div class="side-foot"><span>导入</span><span>导出</span><span>快速连接</span></div>
+              </aside>
+              <main class="main">
+                <div class="tabs">
+                  <div class="tab active"><span class="dot ok"></span>oe-node-01<span class="tx"><svg class="ic" width="11" height="11"><use href="#ic-x"/></svg></span></div>
+                  <div class="tab"><span class="dot ok"></span>db-master<span class="tx"><svg class="ic" width="11" height="11"><use href="#ic-x"/></svg></span></div>
+                  <div class="tab">本地终端<span class="tx"><svg class="ic" width="11" height="11"><use href="#ic-x"/></svg></span></div>
+                  <span class="tab-plus"><svg class="ic" width="13" height="13"><use href="#ic-plus"/></svg></span>
+                  <span class="grow"></span>
+                  <span class="tabmeta"><span class="dot ok"></span>已连接 · 12 ms</span>
+                </div>
+                <div class="term">
+                  <div class="tl dim">Last login: Tue Dec 29 20:12:04 2026 from 10.0.0.5</div>
+                  <div class="tl"><span class="ps1">root@oe-node-01</span><span class="pu">:</span><span class="path">~</span><span class="pu"># </span>systemctl status nginx --no-pager</div>
+                  <div class="tl"><span class="okc">●</span> nginx.service - The nginx HTTP and reverse proxy server</div>
+                  <div class="tl">     Loaded: loaded (/usr/lib/systemd/system/nginx.service; enabled; preset: disabled)</div>
+                  <div class="tl">     Active: <span class="okc">active (running)</span> since Tue 2026-12-29 19:44:02 CST; 28min ago</div>
+                  <div class="tl">   Main PID: 2048 (nginx)</div>
+                  <div class="prompt-line"><span class="ps1">root@oe-node-01</span><span class="pu">:</span><span class="path">~</span><span class="pu"># </span><span class="typed">sys</span><span class="cursor"></span>
+                    <div class="cmp">
+                      <div class="cmp-row"><span class="cmd"><b>sys</b>ctl</span><span class="desc">查看/修改内核运行参数</span><span class="cat">系统</span></div>
+                      <div class="cmp-row sel"><span class="cmd"><b>sys</b>temctl</span><span class="desc">管理 systemd 服务与单元</span><span class="cat oe">openEuler</span></div>
+                      <div class="cmp-row"><span class="cmd"><b>sys</b>temd-analyze</span><span class="desc">分析启动耗时与依赖</span><span class="cat oe">openEuler</span></div>
+                      <div class="cmp-row"><span class="cmd"><b>sys</b>temd-run</span><span class="desc">以临时单元运行命令</span><span class="cat oe">openEuler</span></div>
+                      <div class="cmp-foot"><span>Tab 补全 · ↑↓ 选择 · Esc 取消</span><span>共 4 项</span></div>
+                    </div>
+                  </div>
+                </div>
+              </main>
+            </div>
+            <footer class="status">
+              <span><span class="dot ok" style="margin-right:5px"></span>已连接</span>
+              <span class="dim">oe-node-01</span>
+              <span class="dim">UTF-8</span>
+              <span class="grow"></span>
+              <span class="stbtn">同步输入 <b>关</b></span>
+              <span class="stbtn">补全 <b class="on">开</b></span>
+              <span class="dim">v2.6.0</span>
+            </footer>
+          </div>
+        </section>
+
+        <!-- ============================ 方案 B · 石墨 ============================ -->
+        <section class="scheme scheme-b" id="scheme-b" role="tabpanel" aria-labelledby="tab-b" hidden>
+          <div class="win" role="img" aria-label="方案 B 石墨预览：深色石墨界面，布局与方案 A 相同，终端更深一档">
+            <div class="tb">
+              <span class="brandmini">openshell</span>
+              <div class="menu">
+                <span>文件</span><span>编辑</span><span>会话</span><span>网络拓扑</span><span>命令查询</span><span>工具</span><span>视图</span><span>帮助</span>
+              </div>
+              <div class="tb-right">
+                <span class="pbtn"><svg class="ic" width="13" height="13"><use href="#ic-plus"/></svg>新建会话</span>
+              </div>
+            </div>
+            <div class="body">
+              <aside class="side">
+                <div class="side-top">
+                  <div class="search"><svg class="ic" width="13" height="13"><use href="#ic-search"/></svg>搜索会话<kbd>Ctrl K</kbd></div>
+                </div>
+                <div class="glabel">生产环境</div>
+                <div class="slist">
+                  <div class="row on"><span class="dot ok"></span><span class="rname">oe-node-01</span><span class="rproto">ssh</span><span class="rhost">root@10.0.0.12</span></div>
+                  <div class="row"><span class="dot ok"></span><span class="rname">db-master</span><span class="rproto">ssh</span><span class="rhost">dba@10.0.0.20</span></div>
+                  <div class="row"><span class="dot idle"></span><span class="rname">web-01</span><span class="rproto">ssh</span><span class="rhost">ops@10.0.0.31</span></div>
+                  <div class="row"><span class="dot idle"></span><span class="rname">堡垒机-01</span><span class="rproto">rdp</span><span class="rhost">10.0.0.1:3389</span></div>
+                  <div class="glabel" style="padding-left:5px">测试环境</div>
+                  <div class="row"><span class="dot idle"></span><span class="rname">test-web-01</span><span class="rproto">sftp</span><span class="rhost">ops@10.0.1.21:22</span></div>
+                  <div class="row"><span class="dot idle"></span><span class="rname">板卡调试串口</span><span class="rproto">serial</span><span class="rhost">COM5 · 115200</span></div>
+                  <div class="row"><span class="dot idle"></span><span class="rname">本地终端</span><span class="rproto">local</span><span class="rhost">cmd.exe</span></div>
+                </div>
+                <div class="side-foot"><span>导入</span><span>导出</span><span>快速连接</span></div>
+              </aside>
+              <main class="main">
+                <div class="tabs">
+                  <div class="tab active"><span class="dot ok"></span>oe-node-01<span class="tx"><svg class="ic" width="11" height="11"><use href="#ic-x"/></svg></span></div>
+                  <div class="tab"><span class="dot ok"></span>db-master<span class="tx"><svg class="ic" width="11" height="11"><use href="#ic-x"/></svg></span></div>
+                  <div class="tab">本地终端<span class="tx"><svg class="ic" width="11" height="11"><use href="#ic-x"/></svg></span></div>
+                  <span class="tab-plus"><svg class="ic" width="13" height="13"><use href="#ic-plus"/></svg></span>
+                  <span class="grow"></span>
+                  <span class="tabmeta"><span class="dot ok"></span>已连接 · 12 ms</span>
+                </div>
+                <div class="term">
+                  <div class="tl dim">Last login: Tue Dec 29 20:12:04 2026 from 10.0.0.5</div>
+                  <div class="tl"><span class="ps1">root@oe-node-01</span><span class="pu">:</span><span class="path">~</span><span class="pu"># </span>systemctl status nginx --no-pager</div>
+                  <div class="tl"><span class="okc">●</span> nginx.service - The nginx HTTP and reverse proxy server</div>
+                  <div class="tl">     Loaded: loaded (/usr/lib/systemd/system/nginx.service; enabled; preset: disabled)</div>
+                  <div class="tl">     Active: <span class="okc">active (running)</span> since Tue 2026-12-29 19:44:02 CST; 28min ago</div>
+                  <div class="tl">   Main PID: 2048 (nginx)</div>
+                  <div class="prompt-line"><span class="ps1">root@oe-node-01</span><span class="pu">:</span><span class="path">~</span><span class="pu"># </span><span class="typed">sys</span><span class="cursor"></span>
+                    <div class="cmp">
+                      <div class="cmp-row"><span class="cmd"><b>sys</b>ctl</span><span class="desc">查看/修改内核运行参数</span><span class="cat">系统</span></div>
+                      <div class="cmp-row sel"><span class="cmd"><b>sys</b>temctl</span><span class="desc">管理 systemd 服务与单元</span><span class="cat oe">openEuler</span></div>
+                      <div class="cmp-row"><span class="cmd"><b>sys</b>temd-analyze</span><span class="desc">分析启动耗时与依赖</span><span class="cat oe">openEuler</span></div>
+                      <div class="cmp-row"><span class="cmd"><b>sys</b>temd-run</span><span class="desc">以临时单元运行命令</span><span class="cat oe">openEuler</span></div>
+                      <div class="cmp-foot"><span>Tab 补全 · ↑↓ 选择 · Esc 取消</span><span>共 4 项</span></div>
+                    </div>
+                  </div>
+                </div>
+              </main>
+            </div>
+            <footer class="status">
+              <span><span class="dot ok" style="margin-right:5px"></span>已连接</span>
+              <span class="dim">oe-node-01</span>
+              <span class="dim">UTF-8</span>
+              <span class="grow"></span>
+              <span class="stbtn">同步输入 <b>关</b></span>
+              <span class="stbtn">补全 <b class="on">开</b></span>
+              <span class="dim">v2.6.0</span>
+            </footer>
+          </div>
+        </section>
+
+        <!-- ============================ 方案 C · 终端优先 ============================ -->
+        <section class="scheme scheme-c" id="scheme-c" role="tabpanel" aria-labelledby="tab-c" hidden>
+          <div class="win" role="img" aria-label="方案 C 终端优先预览：无侧栏，浅色菜单条加浏览器式标签条，终端占满宽度">
+            <div class="tb">
+              <span class="brandmini">openshell</span>
+              <div class="menu">
+                <span>文件</span><span>编辑</span><span>会话</span><span>网络拓扑</span><span>命令查询</span><span>工具</span><span>视图</span><span>帮助</span>
+              </div>
+              <div class="tb-right">
+                <span class="pbtn"><svg class="ic" width="13" height="13"><use href="#ic-plus"/></svg>新建会话</span>
+              </div>
+            </div>
+            <div class="tb2">
+              <span class="c-sess"><svg class="ic" width="14" height="14"><use href="#ic-list"/></svg>会话</span>
+              <div class="tab active"><span class="dot ok"></span>oe-node-01<span class="tx"><svg class="ic" width="11" height="11"><use href="#ic-x"/></svg></span></div>
+              <div class="tab"><span class="dot ok"></span>db-master<span class="tx"><svg class="ic" width="11" height="11"><use href="#ic-x"/></svg></span></div>
+              <div class="tab">本地终端<span class="tx"><svg class="ic" width="11" height="11"><use href="#ic-x"/></svg></span></div>
+              <span class="tab-plus"><svg class="ic" width="13" height="13"><use href="#ic-plus"/></svg></span>
+              <span class="grow"></span>
+              <span class="tabmeta"><span class="dot ok"></span>已连接 · 12 ms</span>
+            </div>
+            <div class="body">
+              <main class="main">
+                <div class="term">
+                  <div class="tl dim">Last login: Tue Dec 29 20:12:04 2026 from 10.0.0.5</div>
+                  <div class="tl"><span class="ps1">root@oe-node-01</span><span class="pu">:</span><span class="path">~</span><span class="pu"># </span>systemctl status nginx --no-pager</div>
+                  <div class="tl"><span class="okc">●</span> nginx.service - The nginx HTTP and reverse proxy server</div>
+                  <div class="tl">     Loaded: loaded (/usr/lib/systemd/system/nginx.service; enabled; preset: disabled)</div>
+                  <div class="tl">     Active: <span class="okc">active (running)</span> since Tue 2026-12-29 19:44:02 CST; 28min ago</div>
+                  <div class="tl">   Main PID: 2048 (nginx)</div>
+                  <div class="tl">     Tasks: 3 (limit: 48841)</div>
+                  <div class="tl">     Memory: 6.8M</div>
+                  <div class="prompt-line"><span class="ps1">root@oe-node-01</span><span class="pu">:</span><span class="path">~</span><span class="pu"># </span><span class="typed">sys</span><span class="cursor"></span>
+                    <div class="cmp">
+                      <div class="cmp-row"><span class="cmd"><b>sys</b>ctl</span><span class="desc">查看/修改内核运行参数</span><span class="cat">系统</span></div>
+                      <div class="cmp-row sel"><span class="cmd"><b>sys</b>temctl</span><span class="desc">管理 systemd 服务与单元</span><span class="cat oe">openEuler</span></div>
+                      <div class="cmp-row"><span class="cmd"><b>sys</b>temd-analyze</span><span class="desc">分析启动耗时与依赖</span><span class="cat oe">openEuler</span></div>
+                      <div class="cmp-row"><span class="cmd"><b>sys</b>temd-run</span><span class="desc">以临时单元运行命令</span><span class="cat oe">openEuler</span></div>
+                      <div class="cmp-foot"><span>Tab 补全 · ↑↓ 选择 · Esc 取消</span><span>共 4 项</span></div>
+                    </div>
+                  </div>
+                </div>
+              </main>
+            </div>
+            <footer class="status">
+              <span><span class="dot ok" style="margin-right:5px"></span>已连接</span>
+              <span class="dim">oe-node-01</span>
+              <span class="dim">UTF-8</span>
+              <span class="grow"></span>
+              <span class="stbtn">同步输入 <b>关</b></span>
+              <span class="stbtn">补全 <b class="on">开</b></span>
+              <span class="dim">v2.6.0</span>
+            </footer>
+          </div>
+        </section>
+
+        <!-- ============================ 方案 D · 双栏分屏 ============================ -->
+        <section class="scheme scheme-d" id="scheme-d" role="tabpanel" aria-labelledby="tab-d" hidden>
+          <div class="win" role="img" aria-label="方案 D 双栏分屏预览：深色界面，紧凑会话列表，右侧左右两个终端窗格并排，状态栏显示同步输入开启">
+            <div class="tb">
+              <span class="brandmini">openshell</span>
+              <div class="menu">
+                <span>文件</span><span>编辑</span><span>会话</span><span>网络拓扑</span><span>命令查询</span><span>工具</span><span>视图</span><span>帮助</span>
+              </div>
+              <div class="tb-right">
+                <span class="pbtn"><svg class="ic" width="13" height="13"><use href="#ic-plus"/></svg>新建会话</span>
+              </div>
+            </div>
+            <div class="body">
+              <aside class="side">
+                <div class="side-top">
+                  <div class="search"><svg class="ic" width="13" height="13"><use href="#ic-search"/></svg>搜索会话</div>
+                </div>
+                <div class="glabel">生产环境</div>
+                <div class="slist">
+                  <div class="row on"><span class="dot ok"></span><span class="rname">oe-node-01</span><span class="rproto">ssh</span></div>
+                  <div class="row on"><span class="dot ok"></span><span class="rname">db-master</span><span class="rproto">ssh</span></div>
+                  <div class="row"><span class="dot idle"></span><span class="rname">web-01</span><span class="rproto">ssh</span></div>
+                  <div class="row"><span class="dot idle"></span><span class="rname">堡垒机-01</span><span class="rproto">rdp</span></div>
+                  <div class="glabel" style="padding-left:5px">测试环境</div>
+                  <div class="row"><span class="dot idle"></span><span class="rname">test-web-01</span><span class="rproto">sftp</span></div>
+                  <div class="row"><span class="dot idle"></span><span class="rname">板卡调试串口</span><span class="rproto">serial</span></div>
+                  <div class="row"><span class="dot idle"></span><span class="rname">本地终端</span><span class="rproto">local</span></div>
+                </div>
+                <div class="side-foot"><span>导入</span><span>导出</span><span>快速连接</span></div>
+              </aside>
+              <main class="main">
+                <div class="panes">
+                  <div class="pane">
+                    <div class="phead"><span class="dot ok"></span><span class="ptitle">oe-node-01</span><span class="pmeta">root@10.0.0.12</span><span class="grow"></span><span class="px"><svg class="ic" width="11" height="11"><use href="#ic-x"/></svg></span></div>
+                    <div class="term">
+                      <div class="tl dim">Last login: Tue Dec 29 20:12:04 2026 from 10.0.0.5</div>
+                      <div class="tl"><span class="ps1">root@oe-node-01</span><span class="pu">:</span><span class="path">~</span><span class="pu"># </span>systemctl status nginx</div>
+                      <div class="tl"><span class="okc">●</span> nginx.service - The nginx HTTP server</div>
+                      <div class="tl">   Loaded: loaded (/usr/lib/systemd/system/nginx.service)</div>
+                      <div class="tl">   Active: <span class="okc">active (running)</span> since 19:44 CST; 28min ago</div>
+                      <div class="tl"> Main PID: 2048 (nginx)</div>
+                      <div class="tl">    Tasks: 3 (limit: 48841)</div>
+                      <div class="tl">   Memory: 6.8M</div>
+                      <div class="tl">      CPU: 12ms</div>
+                      <div class="tl">   CGroup: /system.slice/nginx.service</div>
+                      <div class="tl">           ├─2048 "nginx: master process /usr/sbin/nginx"</div>
+                      <div class="tl">           └─2049 "nginx: worker process"</div>
+                      <div class="prompt-line"><span class="ps1">root@oe-node-01</span><span class="pu">:</span><span class="path">~</span><span class="pu"># </span><span class="cursor"></span></div>
+                    </div>
+                  </div>
+                  <div class="pdiv"></div>
+                  <div class="pane">
+                    <div class="phead"><span class="dot ok"></span><span class="ptitle">db-master</span><span class="pmeta">dba@10.0.0.20</span><span class="grow"></span><span class="px"><svg class="ic" width="11" height="11"><use href="#ic-x"/></svg></span></div>
+                    <div class="term">
+                      <div class="tl dim">Last login: Tue Dec 29 20:15:31 2026 from 10.0.0.5</div>
+                      <div class="tl"><span class="ps1">root@db-master</span><span class="pu">:</span><span class="path">~</span><span class="pu"># </span>systemctl status postgresql</div>
+                      <div class="tl"><span class="okc">●</span> postgresql.service - PostgreSQL database server</div>
+                      <div class="tl">   Loaded: loaded (/usr/lib/systemd/system/postgresql.service)</div>
+                      <div class="tl">   Active: <span class="okc">active (running)</span> since 19:40 CST; 32min ago</div>
+                      <div class="tl"> Main PID: 1312 (postgres)</div>
+                      <div class="tl">    Tasks: 7 (limit: 48841)</div>
+                      <div class="tl">   Memory: 42.6M</div>
+                      <div class="tl">      CPU: 1.204s</div>
+                      <div class="prompt-line"><span class="ps1">root@db-master</span><span class="pu">:</span><span class="path">~</span><span class="pu"># </span><span class="typed">sys</span><span class="cursor"></span>
+                        <div class="cmp">
+                          <div class="cmp-row"><span class="cmd"><b>sys</b>ctl</span><span class="desc">查看/修改内核参数</span><span class="cat">系统</span></div>
+                          <div class="cmp-row sel"><span class="cmd"><b>sys</b>temctl</span><span class="desc">管理 systemd 服务与单元</span><span class="cat oe">openEuler</span></div>
+                          <div class="cmp-row"><span class="cmd"><b>sys</b>temd-analyze</span><span class="desc">分析启动耗时与依赖</span><span class="cat oe">openEuler</span></div>
+                          <div class="cmp-row"><span class="cmd"><b>sys</b>temd-run</span><span class="desc">以临时单元运行命令</span><span class="cat oe">openEuler</span></div>
+                          <div class="cmp-foot"><span>Tab 补全 · ↑↓ 选择 · Esc 取消</span><span>共 4 项</span></div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </main>
+            </div>
+            <footer class="status">
+              <span><span class="dot ok" style="margin-right:5px"></span>2 个活动会话</span>
+              <span class="dim">UTF-8</span>
+              <span class="grow"></span>
+              <span class="stbtn">同步输入 <b class="on">开</b></span>
+              <span class="stbtn">补全 <b class="on">开</b></span>
+              <span class="dim">v2.6.0</span>
+            </footer>
+          </div>
+        </section>
+
+      </div>
+    </div>
+
+    <!-- ===================== 右侧方案说明 ===================== -->
+    <aside class="spec" id="spec-panel" aria-live="polite">
+      <div id="spec-a">
+        <div class="spec-head"><span class="spec-key">A</span><div><h2>纸白</h2><p>浅色极简三段式 · 默认推荐</p></div></div>
+        <dl class="tokens">
+          <div><dt>布局</dt><dd>Workbench 三段式：顶栏 → 会话列表 → 标签 + 终端 → 状态栏</dd></div>
+          <div><dt>风格</dt><dd>Minimalism / Flat 2.0：无阴影、无渐变，1px 细线与字重分层</dd></div>
+          <div><dt>配色</dt><dd><i class="sw" style="background:#2563eb"></i><span class="hex">主 #2563EB</span><span class="sw-gap"></span><i class="sw" style="background:#ffffff"></i>面 #FFF<span class="sw-gap"></span><i class="sw" style="background:#f6f7f9"></i>侧 #F6F7F9<span class="sw-gap"></span><i class="sw" style="background:#1f2328"></i>文 #1F2328<span class="sw-gap"></span><i class="sw" style="background:#57606a"></i>次 #57606A</dd></div>
+          <div><dt>字体</dt><dd>Segoe UI / 微软雅黑；命令、主机、快捷键用 Consolas</dd></div>
+          <div><dt>动效</dt><dd>仅 120ms 悬停底色与 2px 焦点环，无装饰动画</dd></div>
+          <div><dt>避免</dt><dd>渐变徽标、毛玻璃、彩色胶囊标签、卡片阴影、emoji 图标</dd></div>
+        </dl>
+        <ul class="points">
+          <li>顶栏只留菜单与一个「新建会话」主按钮：去掉品牌副标题、成排按钮与彩色徽章。</li>
+          <li>会话行 = 名称 + 一行灰色地址；选中只用浅蓝底与左侧 2px 蓝条。</li>
+          <li>终端白底黑字，与外壳同色；全界面只有一个强调色。</li>
+          <li>补全菜单去标签色块：命令 + 中文说明 + 右侧小字分类。</li>
+        </ul>
+        <div class="fit"><span>适合</span><div>白天办公、通用场景，零学习成本</div></div>
+        <div class="fit"><span>改动成本</span><div>低 · 以 styles.css 为主，少量结构</div></div>
+      </div>
+
+      <div id="spec-b" hidden>
+        <div class="spec-head"><span class="spec-key">B</span><div><h2>石墨</h2><p>同一骨架的独立深色配色</p></div></div>
+        <dl class="tokens">
+          <div><dt>布局</dt><dd>与 A 完全相同的三段式结构，只换视觉语言</dd></div>
+          <div><dt>风格</dt><dd>Flat / Minimal：中性石墨，低饱和，非“蓝黑科技风”</dd></div>
+          <div><dt>配色</dt><dd><i class="sw" style="background:#5aa2ff"></i><span class="hex">主 #5AA2FF</span><span class="sw-gap"></span><i class="sw" style="background:#202327"></i>面 #202327<span class="sw-gap"></span><i class="sw" style="background:#121417"></i>终端 #121417<span class="sw-gap"></span><i class="sw" style="background:#e6e8eb"></i>文 #E6E8EB<span class="sw-gap"></span><i class="sw" style="background:#9ba1aa"></i>次 #9BA1AA</dd></div>
+          <div><dt>字体</dt><dd>同 A；终端提示符用低饱和绿与蓝区分用户名、路径</dd></div>
+          <div><dt>动效</dt><dd>激活标签 2px 顶边；无阴影、无外发光</dd></div>
+          <div><dt>避免</dt><dd>深蓝渐变背景、霓虹青、发光描边、渐变 Logo</dd></div>
+        </dl>
+        <ul class="points">
+          <li>终端比外壳再深一档，只靠明度层次区分区域。</li>
+          <li>选中与激活只出现在两处：2px 顶边的活动标签、16% 蓝底的当前会话。</li>
+          <li>正文对比度 15:1，次要文字 6:1，长时间阅读不疲劳。</li>
+          <li>主按钮用饱和蓝（白字 4.55:1），不改变整体克制感。</li>
+        </ul>
+        <div class="fit"><span>适合</span><div>夜间与长时间盯屏、暗色环境</div></div>
+        <div class="fit"><span>改动成本</span><div>低 · 与 A 共用结构，仅主题变量不同</div></div>
+      </div>
+
+      <div id="spec-c" hidden>
+        <div class="spec-head"><span class="spec-key">C</span><div><h2>终端优先</h2><p>隐藏侧栏，把空间全留给终端</p></div></div>
+        <dl class="tokens">
+          <div><dt>布局</dt><dd>菜单条 + 浏览器式标签条 + 终端占满宽度 + 单行状态栏</dd></div>
+          <div><dt>风格</dt><dd>Minimalism / Browser-like chrome：标签即会话</dd></div>
+          <div><dt>配色</dt><dd><i class="sw" style="background:#2563eb"></i><span class="hex">主 #2563EB</span><span class="sw-gap"></span><i class="sw" style="background:#ffffff"></i>面 #FFF<span class="sw-gap"></span><i class="sw" style="background:#f3f4f6"></i>条 #F3F4F6<span class="sw-gap"></span><i class="sw" style="background:#1f2328"></i>文 #1F2328<span class="sw-gap"></span><i class="sw" style="background:#57606a"></i>次 #57606A</dd></div>
+          <div><dt>字体</dt><dd>同 A；标签文字 12.5px，活动标签加粗 + 顶部 2px 蓝线</dd></div>
+          <div><dt>动效</dt><dd>仅标签切换的 120ms 底色过渡；无滑动、无弹跳</dd></div>
+          <div><dt>避免</dt><dd>常驻侧栏、右侧信息栏、多列面板、悬浮卡片</dd></div>
+        </dl>
+        <ul class="points">
+          <li>取消常驻侧栏，终端横向铺满；会话列表收进「会话」浮层（点击或 Ctrl+K 呼出）。</li>
+          <li>顶栏拆为两行：菜单一行、标签一行，标签就是已打开的会话。</li>
+          <li>状态栏压缩为一行文字开关，不再出现彩色胶囊。</li>
+          <li>适合把窗口宽度全给终端：命令输出更长、更少折行。</li>
+        </ul>
+        <div class="fit"><span>适合</span><div>一次开 3–8 个标签、小屏笔记本、专注单任务</div></div>
+        <div class="fit"><span>改动成本</span><div>中 · 顶栏结构调整 + 会话浮层</div></div>
+      </div>
+
+      <div id="spec-d" hidden>
+        <div class="spec-head"><span class="spec-key">D</span><div><h2>双栏分屏</h2><p>左右两个终端并排，便于对照与同步下发</p></div></div>
+        <dl class="tokens">
+          <div><dt>布局</dt><dd>紧凑侧栏（196px）+ 左右两个终端窗格 + 状态栏</dd></div>
+          <div><dt>风格</dt><dd>Flat / Graphite Dark：窗格标题条取代独立标签栏</dd></div>
+          <div><dt>配色</dt><dd><i class="sw" style="background:#5aa2ff"></i><span class="hex">主 #5AA2FF</span><span class="sw-gap"></span><i class="sw" style="background:#202327"></i>面 #202327<span class="sw-gap"></span><i class="sw" style="background:#121417"></i>终端 #121417<span class="sw-gap"></span><i class="sw" style="background:#e6e8eb"></i>文 #E6E8EB<span class="sw-gap"></span><i class="sw" style="background:#9ba1aa"></i>次 #9BA1AA</dd></div>
+          <div><dt>字体</dt><dd>同 B；分屏内使用 10.5px 等宽字体保证长命令不折行</dd></div>
+          <div><dt>动效</dt><dd>仅分隔条拖动把手的悬停高亮，无阴影、无缩放</dd></div>
+          <div><dt>避免</dt><dd>多色标题栏、浮动窗格、装饰性分隔符、嵌套卡片</dd></div>
+        </dl>
+        <ul class="points">
+          <li>左侧 196px 紧凑名单（单行：状态点 + 名称 + 协议），把宽度让给终端。</li>
+          <li>右侧左右分屏两个终端，各自有 30px 标题条（名称 + 地址 + 关闭）。</li>
+          <li>状态栏明确显示「同步输入：开」，一份键盘输入同时送到两侧。</li>
+          <li>只开一个会话时与 B 完全一致，不增加学习负担。</li>
+        </ul>
+        <div class="fit"><span>适合</span><div>多机对照排障、批量下发配置</div></div>
+        <div class="fit"><span>改动成本</span><div>中 · 分屏容器 + 同步输入联动</div></div>
+      </div>
+    </aside>
+  </div>
+
+  <section class="compare" aria-label="四版方案对照">
+    <h2>怎么选</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>方案</th><th>结构</th><th>配色</th><th>终端空间</th><th>适合</th><th>改动成本</th></tr>
+        </thead>
+        <tbody>
+          <tr><th><span class="k">A</span>纸白</th><td>固定侧栏 212px 的三段式</td><td>白底 + 单一蓝</td><td>中</td><td>白天办公、通用场景</td><td>低</td></tr>
+          <tr><th><span class="k">B</span>石墨</th><td>与 A 相同</td><td>中性石墨深色 + 蓝</td><td>中</td><td>夜间、长时间盯屏</td><td>低</td></tr>
+          <tr><th><span class="k">C</span>终端优先</th><td>无侧栏，菜单条 + 浏览器式标签条</td><td>白底 + 单一蓝</td><td>最大</td><td>多标签、小屏、专注单任务</td><td>中</td></tr>
+          <tr><th><span class="k">D</span>双栏分屏</th><td>紧凑侧栏 + 左右双终端窗格</td><td>中性石墨深色 + 蓝</td><td>双窗格</td><td>多机对照、批量下发</td><td>中</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <p class="footnote"><b>预览页自检（设计系统检查表 8 项）：</b>图标全部为内联 SVG，无 emoji；正文与背景对比度实测 5.17–15.8:1（均 ≥ 4.5:1）；键盘焦点环可见；窄屏下可横向滚动查看；关键文字不截断；支持 prefers-reduced-motion；语义化角色与 aria 属性齐全；无渐变、无毛玻璃、无装饰动效、无紫粉渐变。预览为静态示意，选定后按所选方案落地到客户端。</p>
+</div>
+
+<script>
+(function () {
+  var order = ['a', 'b', 'c', 'd'];
+  var btns = Array.prototype.slice.call(document.querySelectorAll('.scheme-btn'));
+  var panels = {
+    a: document.getElementById('scheme-a'),
+    b: document.getElementById('scheme-b'),
+    c: document.getElementById('scheme-c'),
+    d: document.getElementById('scheme-d')
+  };
+  var specs = {
+    a: document.getElementById('spec-a'),
+    b: document.getElementById('spec-b'),
+    c: document.getElementById('spec-c'),
+    d: document.getElementById('spec-d')
+  };
+
+  function show(k, updateHash) {
+    if (order.indexOf(k) < 0) k = 'a';
+    btns.forEach(function (b) {
+      var on = b.getAttribute('data-k') === k;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      b.tabIndex = on ? 0 : -1;
+    });
+    order.forEach(function (s) {
+      var on = s === k;
+      panels[s].classList.toggle('active', on);
+      if (on) { panels[s].removeAttribute('hidden'); } else { panels[s].setAttribute('hidden', ''); }
+      if (on) { specs[s].removeAttribute('hidden'); } else { specs[s].setAttribute('hidden', ''); }
+    });
+    if (updateHash && history.replaceState) history.replaceState(null, '', '#' + k);
+  }
+
+  btns.forEach(function (b, i) {
+    b.addEventListener('click', function () { show(b.getAttribute('data-k'), true); });
+    b.addEventListener('keydown', function (e) {
+      var next = null;
+      if (e.key === 'ArrowRight') next = (i + 1) % btns.length;
+      if (e.key === 'ArrowLeft') next = (i - 1 + btns.length) % btns.length;
+      if (next !== null) {
+        e.preventDefault();
+        btns[next].focus();
+        show(btns[next].getAttribute('data-k'), true);
+      }
+    });
+  });
+
+  window.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+    var i = '1234'.indexOf(e.key);
+    if (i >= 0) show(order[i], true);
+  });
+
+  var start = (location.hash || '#a').replace('#', '').toLowerCase();
+  show(order.indexOf(start) >= 0 ? start : 'a', false);
+})();
+</script>
+</body>
+</html>
