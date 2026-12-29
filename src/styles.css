@@ -518,3 +518,38 @@ body.resizing, body.resizing * { user-select: none !important; -webkit-user-sele
 .modal-box.small { max-height: calc(100vh - 40px); overflow-y: auto; }
 /* SFTP 名称过滤框 */
 .search.sftp-filter { margin: 6px 10px; width: calc(100% - 20px); padding: 4px 7px; font-size: 12px; }
+
+/* ================= 2.6 新增：命令自动补全候选菜单 ================= */
+.cmd-popup {
+  position: absolute; z-index: 12; min-width: 340px; max-width: min(560px, calc(100% - 16px));
+  background: var(--panel); border: 1px solid var(--accent); border-radius: 8px;
+  box-shadow: var(--shadow); padding: 4px;
+  font-family: Consolas, "Cascadia Mono", Menlo, monospace;
+  color: var(--text); font-size: 12px; user-select: none; -webkit-user-select: none;
+}
+.cmd-popup.hidden { display: none; }
+.cmd-item { display: flex; align-items: baseline; gap: 10px; padding: 5px 9px; border-radius: 5px; cursor: pointer; }
+.cmd-item:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.cmd-item.selected {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 26%, transparent), color-mix(in srgb, var(--accent) 8%, transparent));
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.cmd-term { color: var(--text); font-weight: 600; white-space: nowrap; min-width: 110px; }
+.cmd-hit { color: var(--accent); }
+.cmd-item.selected .cmd-hit { color: var(--accent-hover); }
+.cmd-desc {
+  flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif; font-size: 11px;
+}
+.cmd-tag {
+  flex: none; font-size: 10px; padding: 0 6px; line-height: 16px; border-radius: 8px;
+  border: 1px solid var(--border); color: var(--muted); white-space: nowrap;
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+.cmd-tag.oe { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.cmd-foot {
+  display: flex; justify-content: space-between; gap: 12px; padding: 5px 9px 3px; margin-top: 3px;
+  border-top: 1px solid var(--border); color: var(--muted); font-size: 10px;
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+.cmd-total { white-space: nowrap; }

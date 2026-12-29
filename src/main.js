@@ -221,7 +221,7 @@ function createWindow() {
     height: 900,
     minWidth: 960,
     minHeight: 640,
-    title: 'openshell 2.5 - 多协议终端与网络拓扑配置工具',
+    title: 'openshell 2.6 - 多协议终端与网络拓扑配置工具',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
@@ -253,7 +253,7 @@ function decodeTextBuffer(buf) {
 }
 
 /* ---------------- 窗口与对话框 ---------------- */
-ipcMain.handle('app:version', () => '2.5');
+ipcMain.handle('app:version', () => '2.6');
 ipcMain.handle('app:outputDirs', () => ({
   root: OUTPUT_ROOT, exports: EXPORT_DIR, downloads: DOWNLOAD_DIR, reports: REPORT_DIR,
   logs: LOG_DIR, portable: PORTABLE_MODE, appDir: APP_DIR

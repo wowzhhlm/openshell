@@ -643,6 +643,38 @@ function makeTerminal(tab) {
   try { term.onWriteParsed(() => scheduleHighlights(tab)); } catch (_) {}
   try { term.onScroll(() => scheduleHighlights(tab)); } catch (_) {}
 
+  // 2.6 命令自动补全：菜单节点挂在 terminal-host 下，按光标位置绝对定位
+  tab.cmpEl = document.createElement('div');
+  tab.cmpEl.className = 'cmd-popup hidden';
+  tab.cmpEl.setAttribute('role', 'listbox');
+  tab.cmpEl.setAttribute('aria-label', '命令补全候选');
+  tab.cmpEl.addEventListener('mousedown', (e) => {
+    // 阻止抢焦点导致终端失焦；点击候选项直接补全
+    e.preventDefault();
+    const item = e.target && e.target.closest ? e.target.closest('.cmd-item') : null;
+    if (item && tab.cmp && tab.cmp.candidates && tab.cmp.candidates.length) {
+      tab.cmp.index = Math.max(0, Math.min(tab.cmp.candidates.length - 1, Number(item.dataset.idx) || 0));
+      acceptCompletion(tab);
+    }
+  });
+  $('terminal-host').appendChild(tab.cmpEl);
+
+  // Tab / ↑ / ↓ / Esc 仅在补全菜单激活时由本应用接管，其余按键原样交给 xterm
+  try {
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.type !== 'keydown') return true;
+      if (e.isComposing) return true;
+      if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return true;
+      const st = tab.cmp;
+      if (!st || !st.active || !st.candidates || !st.candidates.length) return true;
+      if (e.key === 'Tab') { e.preventDefault(); acceptCompletion(tab); return false; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); stepCompletion(tab, -1); return false; }
+      if (e.key === 'ArrowDown') { e.preventDefault(); stepCompletion(tab, 1); return false; }
+      if (e.key === 'Escape') { e.preventDefault(); cancelCompletion(tab); return false; }
+      return true;
+    });
+  } catch (_) {}
+
   // 终端右键菜单：复制/粘贴/全选/清屏/重连
   term.element.addEventListener('contextmenu', (e) => {
     e.preventDefault();
@@ -716,7 +748,10 @@ async function pasteToTerm(tab) {
 }
 function createTab(name, type = 'ssh') {
   const id = `tab-${++tabSeq}`;
-  const tab = { id, name, type, term: null, fit: null, cwd: '.', serial: null, serialWriter: null, serialReading: false, onDataDisposable: null };
+  // 2.6：命令自动补全状态。cmdLine 为用户在当前命令行输入的内容（按按键回放，不读取屏幕）；
+  // cmp 为弹出菜单状态 { active, base, candidates, index, total }；cmpEl 为菜单节点。
+  const tab = { id, name, type, term: null, fit: null, cwd: '.', serial: null, serialWriter: null, serialReading: false, onDataDisposable: null,
+    cmdLine: '', cmdSuppressed: false, cmp: null, cmpEl: null };
   tab.slot = document.createElement('div');
   tab.slot.className = 'terminal-slot';
   $('terminal-host').appendChild(tab.slot);
@@ -768,10 +803,14 @@ function activateTab(id) {
     if (on) {
       setTimeout(() => { try { t.fit.fit(); t.term.focus(); } catch {} }, 10);
       scheduleHighlights(t);
-    } else if (typeof clearHighlightDecos === 'function') {
-      clearHighlightDecos(t);
+    } else {
+      if (typeof hideCmdPopup === 'function') hideCmdPopup(t);
+      if (typeof clearHighlightDecos === 'function') clearHighlightDecos(t);
     }
   });
+  // 切回标签时若补全菜单仍处于激活状态，重新显示并定位
+  const cur = tabs.get(id);
+  if (cur && cur.cmp && cur.cmp.active && typeof renderCmdPopup === 'function') renderCmdPopup(cur);
 }
 async function closeTab(id) {
   const t = tabs.get(id);
@@ -792,6 +831,7 @@ async function closeTab(id) {
     if (t.serial) { try { await t.serial.close(); } catch {} }
   } else if (t.serial) { t.serialReading = false; try { t.serial.close(); } catch {} }
   if (t.term) { try { t.term.dispose(); } catch {} }
+  if (t.cmpEl) { try { t.cmpEl.remove(); } catch {} }
   t.slot.remove();
   t.el.remove();
   tabs.delete(id);
@@ -967,7 +1007,7 @@ async function connectIntoTab(tab, session, protocol) {
     term.writeln(`${cyan}◆ 第 ${tab.attempts} 次连接尝试${reset} ${dim}${new Date().toLocaleTimeString()}${reset}`);
     term.writeln('\x1b[90m────────────────────────────────────────\x1b[0m');
   } else {
-    let ver = '2.5';
+    let ver = '2.6';
     try { ver = await api.appVersion(); } catch (_) {}
     term.writeln(`${cyan}OpenShell ${ver}${reset} · ${protocol.toUpperCase()}`);
     term.writeln('Copyright (c) 2026 OpenShell contributors. All rights reserved.');
@@ -1421,6 +1461,7 @@ function openSettings() {
   $('s-scrollback').value = p.scrollback;
   if ($('s-copyonselect')) $('s-copyonselect').checked = !!p.copyOnSelect;
   if ($('s-logdefault')) $('s-logdefault').checked = !!p.loggingDefault;
+  if ($('s-autocomplete')) $('s-autocomplete').checked = p.autocomplete !== false;
   if ($('s-highlights')) $('s-highlights').value = typeof p.highlightsText === 'string' ? p.highlightsText : '';
   if ($('s-triggers')) $('s-triggers').value = typeof p.triggersText === 'string' ? p.triggersText : '';
   if ($('s-authprofiles')) $('s-authprofiles').value = typeof p.authProfilesText === 'string' ? p.authProfilesText : '';
@@ -2096,6 +2137,7 @@ const menuActions = {
   },
   'quickcmd-toggle': () => toggleQuickBar(),
   'sync-input': () => setSyncInput(!getPrefs().syncInput),
+  'autocomplete-toggle': () => setAutocomplete(getPrefs().autocomplete === false),
   'sftp-toggle': toggleSftp,
   'forwarding': () => { renderForwarding(); $('forward-modal').classList.remove('hidden'); },
   'serial': openSerialTab,
@@ -2111,7 +2153,7 @@ const menuActions = {
   'font-larger': () => { const p = getPrefs(); p.fontSize = Math.min(24, (p.fontSize || 14) + 1); saveJSON(PREFS_KEY, p); applyPrefs(); },
   'font-smaller': () => { const p = getPrefs(); p.fontSize = Math.max(10, (p.fontSize || 14) - 1); saveJSON(PREFS_KEY, p); applyPrefs(); },
   'about': async () => {
-    let ver = '2.5';
+    let ver = '2.6';
     try { ver = await api.appVersion(); } catch (_) {}
     const mode = outputPaths.portable ? '免安装模式（数据随程序目录）' : '标准模式';
     alert(`openshell ${ver}\n开源 · 多协议 · 无注册 · 无有效期\n\n运行模式：${mode}\n默认输出目录：\n${outputPaths.root}\n\n许可证：MIT`);
@@ -2158,12 +2200,14 @@ $('btn-settings-save').onclick = () => {
     scrollback: Math.min(50000, Math.max(1000, Number($('s-scrollback').value) || 5000)),
     copyOnSelect: $('s-copyonselect') ? $('s-copyonselect').checked : false,
     loggingDefault: $('s-logdefault') ? $('s-logdefault').checked : false,
+    autocomplete: $('s-autocomplete') ? $('s-autocomplete').checked : (prev.autocomplete !== false),
     highlightsText: $('s-highlights') ? $('s-highlights').value : (prev.highlightsText || ''),
     triggersText: $('s-triggers') ? $('s-triggers').value : (prev.triggersText || ''),
     authProfilesText: $('s-authprofiles') ? $('s-authprofiles').value : (prev.authProfilesText || ''),
     sidebarHidden: !!prev.sidebarHidden
   });
   applyPrefs();
+  if (typeof setAutocomplete === 'function') setAutocomplete(getPrefs().autocomplete !== false, true);
   if (typeof refreshAllHighlights === 'function') refreshAllHighlights();
   if (typeof resetTriggerStates === 'function') resetTriggerStates();
   refreshAuthProfileSelect($('f-authprofile') ? $('f-authprofile').value : '');
@@ -2468,6 +2512,8 @@ function sendRawToTab(tab, data) {
 /* 所有键盘输入 / 粘贴统一经此发送。同步输入开启时：仅当前活动标签的输入广播到其它已连接终端。 */
 function writeToTab(tab, data) {
   if (!tab || !data || !isTextTerminal(tab)) return;
+  // 2.6：先按用户输入回放当前命令行，更新补全候选，再发送到终端
+  if (typeof trackTerminalInput === 'function') trackTerminalInput(tab, data);
   sendRawToTab(tab, data);
   if (!getPrefs().syncInput) return;
   if (tab.id !== activeTabId) return;
@@ -2844,9 +2890,220 @@ function feedTriggers(tab, chunk) {
   status('[触发器] 命中规则并已自动发送响应');
 }
 
+/* ======================================================================
+   2.6 命令自动补全（Linux / openEuler 常用命令）
+   - 输入命令首字母自动弹出候选（仅 SSH / 本地终端，行首单词）
+   - Tab 补全当前候选并补一个空格；↑ / ↓ 在候选间切换并实时改写命令行
+   - Enter 采用当前候选直接执行；Esc 取消并还原最初输入的前缀；点击候选项亦可补全
+   通过按按键回放命令行内容（不解析屏幕输出）实现，菜单仅作为提示与选择界面。
+   ====================================================================== */
+const CMD_DICT = window.CommandDict || null;
+
+function completionEnabled() {
+  return getPrefs().autocomplete !== false; // 默认开启
+}
+function supportsCompletion(tab) {
+  return !!tab && !!tab.term && (tab.type === 'ssh' || tab.type === 'local');
+}
+function newCmpState() {
+  return { active: false, base: '', candidates: [], index: 0, total: 0 };
+}
+function hideCmdPopup(tab) {
+  if (tab && tab.cmpEl) tab.cmpEl.classList.add('hidden');
+}
+function closeCompletion(tab) {
+  if (!tab) return;
+  tab.cmp = newCmpState();
+  hideCmdPopup(tab);
+}
+function resetCompletion(tab) {
+  if (!tab) return;
+  tab.cmdLine = '';
+  tab.cmdSuppressed = false;
+  closeCompletion(tab);
+}
+/* 把用户输入回放到 tab.cmdLine，按当前行首单词刷新候选 */
+function trackTerminalInput(tab, data) {
+  if (!tab || !supportsCompletion(tab)) return;
+  if (!completionEnabled()) { resetCompletion(tab); return; }
+  const s = data == null ? '' : String(data);
+  if (!s) return;
+  // 焦点上报序列（xterm 聚焦/失焦时发出的 ESC[I / ESC[O）与命令行无关，直接忽略
+  if (s === '\x1b[I' || s === '\x1b[O') return;
+  // 回车：提交当前行并重置；多行输入（粘贴脚本、快速命令 text+\r 等）只保留最后一段并禁用本行补全
+  if (s === '\r' || s === '\n' || s === '\r\n') { resetCompletion(tab); return; }
+  if (/[\r\n]/.test(s)) {
+    const parts = s.split(/\r\n|\r|\n/);
+    tab.cmdLine = parts[parts.length - 1] || '';
+    tab.cmdSuppressed = true;
+    closeCompletion(tab);
+    return;
+  }
+  if (s === '\x7f' || s === '\b') { // 退格
+    if (tab.cmdSuppressed) return;
+    if (tab.cmdLine.length) {
+      tab.cmdLine = tab.cmdLine.slice(0, -1);
+      updateCompletion(tab);
+    } else {
+      closeCompletion(tab);
+    }
+    return;
+  }
+  if (s === '\x03' || s === '\x15' || s === '\x0c') { resetCompletion(tab); return; } // Ctrl+C / Ctrl+U / Ctrl+L
+  if (s === '\t') return; // 没有候选时 Tab 原样交给远端（路径补全等）
+  if (/^[\x20-\x7e]+$/.test(s)) { // 可见 ASCII 输入（含粘贴的单词）
+    tab.cmdLine += s;
+    if (tab.cmdLine.length > 512) tab.cmdLine = tab.cmdLine.slice(-512);
+    if (!tab.cmdSuppressed) updateCompletion(tab);
+    return;
+  }
+  // 方向键 / Home / End / 功能键等控制序列会移动光标：本行不再补全，避免替换错位置
+  tab.cmdSuppressed = true;
+  closeCompletion(tab);
+}
+function updateCompletion(tab) {
+  if (!supportsCompletion(tab) || !completionEnabled() || !CMD_DICT) { closeCompletion(tab); return; }
+  const line = tab.cmdLine || '';
+  // 只在行首输入命令名时弹补全；出现空格（已进入参数）、管道、路径等即收起
+  if (!/^[A-Za-z][A-Za-z0-9_.-]*$/.test(line)) { closeCompletion(tab); return; }
+  let res;
+  try { res = CMD_DICT.matchCommands(line, 12); } catch (_) { closeCompletion(tab); return; }
+  const items = res && res.items ? res.items : [];
+  if (!items.length) { closeCompletion(tab); return; }
+  const prev = tab.cmp && tab.cmp.active && tab.cmp.candidates[tab.cmp.index]
+    ? tab.cmp.candidates[tab.cmp.index].cmd : null;
+  let idx = prev ? items.findIndex((c) => c.cmd === prev) : -1;
+  if (idx < 0) idx = 0;
+  tab.cmp = { active: true, base: line, candidates: items, index: idx, total: res.total || items.length };
+  renderCmdPopup(tab);
+}
+function positionCmdPopup(tab) {
+  const el = tab.cmpEl, host = $('terminal-host'), term = tab.term;
+  if (!el || !host || !term || !term.element) return;
+  const screen = term.element.querySelector('.xterm-screen');
+  if (!screen) return;
+  const hostRect = host.getBoundingClientRect();
+  const sRect = screen.getBoundingClientRect();
+  if (!sRect.width || !sRect.height) return;
+  const cellW = sRect.width / Math.max(1, term.cols);
+  const cellH = sRect.height / Math.max(1, term.rows);
+  const buf = term.buffer.active;
+  const cx = buf.cursorX || 0, cy = buf.cursorY || 0;
+  const pw = el.offsetWidth || 380, ph = el.offsetHeight || 220;
+  let left = sRect.left - hostRect.left + cx * cellW;
+  let top = sRect.top - hostRect.top + (cy + 1) * cellH + 4;
+  left = Math.max(6, Math.min(left, hostRect.width - pw - 8));
+  // 光标在屏幕底部时向上弹出，避免被终端区域裁剪
+  if (top + ph > hostRect.height - 4) top = sRect.top - hostRect.top + cy * cellH - ph - 4;
+  top = Math.max(4, top);
+  el.style.left = Math.round(left) + 'px';
+  el.style.top = Math.round(top) + 'px';
+}
+function renderCmdPopup(tab) {
+  if (!tab || !tab.cmpEl) return;
+  const st = tab.cmp;
+  if (!st || !st.active || !st.candidates || !st.candidates.length || tab.id !== activeTabId || !completionEnabled()) {
+    hideCmdPopup(tab);
+    return;
+  }
+  const el = tab.cmpEl;
+  el.textContent = '';
+  const base = st.base || '';
+  st.candidates.forEach((c, i) => {
+    const row = document.createElement('div');
+    row.className = 'cmd-item' + (i === st.index ? ' selected' : '');
+    row.dataset.idx = String(i);
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', i === st.index ? 'true' : 'false');
+    const term = document.createElement('span');
+    term.className = 'cmd-term';
+    const hit = document.createElement('span');
+    hit.className = 'cmd-hit';
+    hit.textContent = c.cmd.slice(0, base.length);
+    term.appendChild(hit);
+    term.appendChild(document.createTextNode(c.cmd.slice(base.length)));
+    const desc = document.createElement('span');
+    desc.className = 'cmd-desc';
+    desc.textContent = c.desc;
+    const tag = document.createElement('span');
+    tag.className = 'cmd-tag' + (c.oe ? ' oe' : '');
+    tag.textContent = (c.oe ? 'openEuler · ' : '') + c.cat;
+    row.append(term, desc, tag);
+    el.appendChild(row);
+  });
+  const foot = document.createElement('div');
+  foot.className = 'cmd-foot';
+  const hints = document.createElement('span');
+  hints.textContent = 'Tab 补全 · ↑↓ 选择 · Esc 取消';
+  const total = document.createElement('span');
+  total.className = 'cmd-total';
+  total.textContent = '共 ' + (st.total || st.candidates.length) + ' 项';
+  foot.append(hints, total);
+  el.appendChild(foot);
+  el.classList.remove('hidden');
+  positionCmdPopup(tab);
+}
+/* Tab：接受当前选中的候选，补一个空格并关闭菜单 */
+function acceptCompletion(tab) {
+  const st = tab && tab.cmp;
+  if (!st || !st.active || !st.candidates || !st.candidates.length) return;
+  const c = st.candidates[st.index];
+  if (!c || !supportsCompletion(tab)) { closeCompletion(tab); return; }
+  const cur = tab.cmdLine || '';
+  sendRawToTab(tab, '\x7f'.repeat(cur.length) + c.cmd + ' ');
+  tab.cmdLine = c.cmd + ' ';
+  tab.cmdSuppressed = false;
+  closeCompletion(tab);
+  status('已补全命令：' + c.cmd);
+}
+/* ↑ / ↓：在候选中循环切换，并把命令行上的命令替换为当前候选（Enter 可直接执行） */
+function stepCompletion(tab, delta) {
+  const st = tab && tab.cmp;
+  if (!st || !st.active || !st.candidates || !st.candidates.length) return;
+  const n = st.candidates.length;
+  st.index = ((st.index + (delta < 0 ? -1 : 1)) % n + n) % n;
+  const c = st.candidates[st.index];
+  const cur = tab.cmdLine || '';
+  if (cur !== c.cmd) {
+    sendRawToTab(tab, '\x7f'.repeat(cur.length) + c.cmd);
+    tab.cmdLine = c.cmd;
+  }
+  // 保持 base 为最初输入的前缀，候选列表与高亮前缀保持不变
+  renderCmdPopup(tab);
+}
+/* Esc：关闭菜单，并把命令行还原为最初输入的前缀 */
+function cancelCompletion(tab) {
+  const st = tab && tab.cmp;
+  if (!st || !st.active) return;
+  const base = st.base || '';
+  const cur = tab.cmdLine || '';
+  if (base && cur && cur !== base) {
+    sendRawToTab(tab, '\x7f'.repeat(cur.length) + base);
+    tab.cmdLine = base;
+  }
+  tab.cmdSuppressed = true;
+  closeCompletion(tab);
+}
+/* 补全开关：偏好持久化 + 状态栏按钮 + 关闭时清理所有标签的菜单 */
+function setAutocomplete(on, silent) {
+  const p = getPrefs();
+  p.autocomplete = !!on;
+  saveJSON(PREFS_KEY, p);
+  const btn = $('btn-autocomplete');
+  if (btn) {
+    btn.textContent = '补全：' + (on ? '开' : '关');
+    btn.classList.toggle('on', !!on);
+  }
+  if (!on) tabs.forEach((t) => resetCompletion(t));
+  if (!silent) status(on ? '命令自动补全已开启：输入命令首字母匹配，Tab 补全，↑↓ 选择' : '命令自动补全已关闭');
+}
+
 function initTerminalTools() {
   setSyncInput(!!getPrefs().syncInput, true);
   renderQuickBar();
+  // 2.6 命令自动补全开关
+  setAutocomplete(getPrefs().autocomplete !== false, true);
+  if ($('btn-autocomplete')) $('btn-autocomplete').onclick = () => setAutocomplete(getPrefs().autocomplete === false);
 
   // 查找栏
   const findInput = $('find-input');
@@ -2893,7 +3150,7 @@ window.addEventListener('resize', () => {
 });
 
 /* 启动 */
-if (!api || !Fmt || !Terminal || !FitAddon || !TTools) {
+if (!api || !Fmt || !Terminal || !FitAddon || !TTools || !window.CommandDict) {
   document.body.innerHTML = '<div style="padding:40px;color:#c00">安全层或终端组件未加载：请确认 preload.js、session-format.js 与 xterm 资源已正确安装。</div>';
 } else {
   if (api.outputDirs) {
@@ -2902,7 +3159,7 @@ if (!api || !Fmt || !Terminal || !FitAddon || !TTools) {
         outputPaths = d;
         if ($('be-dir') && !$('be-dir').value) $('be-dir').value = d.exports;
         const sr = $('status-right');
-        if (sr) sr.textContent = 'openshell 2.5 · MIT · ' + (d.portable ? '免安装模式 · 数据目录 ' + d.root : '输出目录 ' + d.root);
+        if (sr) sr.textContent = 'openshell 2.6 · MIT · ' + (d.portable ? '免安装模式 · 数据目录 ' + d.root : '输出目录 ' + d.root);
       }
     }).catch(() => {});
   }

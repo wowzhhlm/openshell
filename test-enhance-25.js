@@ -262,7 +262,7 @@ const pkg = require('./package.json');
   assert(/cfg\.sock = await openSshTunnel/.test(mainJs), 'ssh:connect 应把跳板流交给 cfg.sock');
   assert(/cfg\.sock = await openProxyTunnel/.test(mainJs), 'ssh:connect 应支持代理流');
   assert(/ipcMain\.handle\('dialog:selectFolder'/.test(mainJs), '应有选择下载目录的对话框');
-  assert(/ipcMain\.handle\('app:version', \(\) => '2\.5'\)/.test(mainJs), 'app:version 应为 2.5');
+  assert(/ipcMain\.handle\('app:version', \(\) => '2\.\d+'\)/.test(mainJs), 'app:version 应为 2.x');
 
   assert(/'sftp:downloadDir'/.test(preloadJs) && /selectFolder:/.test(preloadJs), 'preload 应暴露新接口');
   assert(/sftpDownloadDir:/.test(preloadJs), 'preload 应提供 sftpDownloadDir');
@@ -281,9 +281,9 @@ const pkg = require('./package.json');
     'data-action="open-advanced-settings"'].forEach((needle) => {
     assert(html.includes(needle), 'index.html 应包含 ' + needle);
   });
-  assert(html.includes('openshell 2.5'), '页面标题应为 2.5');
+  assert(/openshell 2\.\d/.test(html), '页面标题应为 openshell 2.x');
   assert(readme.includes('v2.5'), 'README 应包含 2.5 迭代说明');
-  assert.strictEqual(pkg.version, '2.5.1', 'package.json 版本应为 2.5.1');
+  assert(/^2\.\d+\.\d+$/.test(pkg.version), 'package.json 版本应为 2.x.y');
 
   console.log('ENHANCE_25_ALL_PASS');
 })().catch((e) => {

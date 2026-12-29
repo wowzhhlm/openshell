@@ -1,8 +1,17 @@
-# openshell 2.5.1
+# openshell 2.6.0
 
 开源、轻量、无需注册且无有效期的**多协议终端客户端 + 网络拓扑配置工具**。
 
-`openshell 2.5.1` 是当前正式版本（2.5 的缺陷修复版），由 v2.4 正常版本迭代而来；源码与完整产出统一位于 `D:\openshell\`，GitHub 仓库为 `wowzhhlm/openshell`。本项目为从零实现的干净房间（clean-room）客户端，不使用 Xshell / SecureCRT 的代码、签名、品牌资源或任何专有组件。
+`openshell 2.6.0` 是当前正式版本（新增命令自动补全），由 v2.5.1 正常版本迭代而来；源码与完整产出统一位于 `D:\openshell\`，GitHub 仓库为 `wowzhhlm/openshell`。本项目为从零实现的干净房间（clean-room）客户端，不使用 Xshell / SecureCRT 的代码、签名、品牌资源或任何专有组件。
+
+**v2.6 迭代说明（命令自动补全）**：
+
+- **首字母自动匹配**：在 SSH 与本地终端行首输入命令名（如 `sy`、`sys`、`dn`、`fire`）时，自动弹出补全候选菜单，显示命令名（匹配前缀高亮）、中文说明与分类标签；内置 307 条 Linux / openEuler 常用命令（含 `dnf` / `yum` / `rpm` / `systemctl` / `journalctl` / `firewall-cmd` / `nmcli` / `ip` / `ss` / `isulad` / `tuned-adm` / `cockpit` 等，openEuler 常用命令以专属标签高亮）。
+- **Tab 补全**：按 Tab 接受当前高亮候选，自动擦除已输入前缀并补全命令、追加一个空格，随后可继续输入参数；无候选或已输入空格进入参数后，Tab 原样交给远端 Shell 做路径 / 参数补全；也可用鼠标点击候选项补全。
+- **↑ / ↓ 选择候选**：多条匹配时按 ↑ / ↓ 循环切换，命令行文本实时替换为当前候选，按 Enter 直接执行；按 Esc 取消并把命令行还原为最初输入的前缀。
+- **边界处理**：按用户按键回放跟踪当前命令行（不解析屏幕输出）；多行粘贴、退格、Ctrl+C / Ctrl+U / Ctrl+L、方向键移动光标等场景安全重置或禁用本行补全，避免替换错位置；候选菜单按光标位置定位，贴近终端底部时自动向上弹出。
+- **开关与持久化**：设置中新增「启用命令自动补全」复选框（默认开启），状态栏新增「补全：开 / 关」按钮，工具菜单新增「命令自动补全（开 / 关）」；偏好保存在 `openshell.prefs.v1`。
+- 新增 `src/command-dict.js`（纯数据 + 前缀匹配，无 DOM / Node 依赖）与 `test-enhance-26.js` 回归测试。
 
 **v2.5.1 修复（触发器误发）**：实测「无害规则」本地终端验证发现，触发命中后匹配缓冲（最近 4096 字符）未清空，2 秒冷却期一过，任意后续无关输出都会再次匹配到旧文本并重复自动发送响应。现已在命中发送后清空匹配缓冲，同一段命中文本不会二次触发；回归断言已加入 `test-enhance-25.js`，并以真实本地终端（ConPTY / cmd.exe）复测：无关输出 0 次、命中 1 次、冷却后无关输出不再追加发送。
 
@@ -156,7 +165,7 @@
 - 输出目录：`D:\openshell\导出`、`下载`、`报告`、`日志`（会话连接日志）、`配置`（临时 .rdp 文件）
 - 拓扑配置包：`D:\openshell\导出\配置包_<时间>\`（每台设备一个 `.cfg` + 合并包 + `清单.txt`）
 - 调研文档：`D:\openshell\报告\拓扑引擎评估与升级方案.md`
-- 免安装模式：程序目录存在 `portable.txt` 时，数据写入程序同级的 `openshell数据\`，整套目录复制到 U 盘即可换机使用（分发目录 `openshell-2.5.1-免安装`、压缩包 `openshell-2.5.1-免安装.zip`）。
+- 免安装模式：程序目录存在 `portable.txt` 时，数据写入程序同级的 `openshell数据\`，整套目录复制到 U 盘即可换机使用（分发目录 `openshell-2.6.0-免安装`、压缩包 `openshell-2.6.0-免安装.zip`）。
 - 用户配置：`%APPDATA%\openshell`（标准模式）/ 程序目录（免安装模式）
 - GitHub 仓库：`https://github.com/wowzhhlm/openshell`
 
@@ -169,7 +178,7 @@ npm install
 npm start
 ```
 
-测试（14 个套件，全部离线运行）：
+测试（15 个套件，全部离线运行）：
 
 ```bash
 npm test
@@ -183,7 +192,7 @@ v2.2 另做过两类端到端验证（不随 npm test 运行）：
 - **CDP 运行验证（源码版 Electron 与免安装版 exe 各跑一遍）**：在 v2.1 的 21 项基础上，新增会话参数标签页切换与协议联动、串口 / RLOGIN / RDP / 保持活动 / 日志字段的表单往返读写、参数默认值与越界回落、日志目录与免安装模式数据目录断言（29/29 通过）。
 - **本轮修订专项验证（源码版 CDP 实跑 13/13）**：命令库 247 条 / 19 分类与 tcpdump 条目完整性、中文「抓包」检索、分类下拉动态生成、Serial 协议主机/端口置灰与真实 COM 下拉（无设备时无可选项且禁用）、切回 SSH 恢复可填、RDP 可填用户名与启动错误真实回报（无假成功）、串口枚举优雅降级。`test-features.js` 另加了 32 个关键命令哨兵、字段完整性与分类一致性断言。
 
-打包免安装版（产物为 `dist\build-251\win-unpacked\openshell.exe`，同步到 `dist\openshell-2.5.1-免安装\` 并放入 `portable.txt` 与 `使用说明.txt` 后压缩为 `openshell-2.5.1-免安装.zip`）：
+打包免安装版（产物为 `dist\build-260\win-unpacked\openshell.exe`，同步到 `dist\openshell-2.6.0-免安装\` 并放入 `portable.txt` 与 `使用说明.txt` 后压缩为 `openshell-2.6.0-免安装.zip`）：
 
 ```bash
 npm run dist
