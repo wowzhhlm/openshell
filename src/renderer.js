@@ -653,6 +653,12 @@ function makeTerminal(tab) {
   tab.findDecos = [];
   try { term.onWriteParsed(() => scheduleHighlights(tab)); } catch (_) {}
   try { term.onScroll(() => scheduleHighlights(tab)); } catch (_) {}
+  // 2.9：输入回显后终端光标移动时，补全候选栏实时跟随光标位置
+  try {
+    term.onCursorMove(() => {
+      if (tab.cmp && tab.cmp.active && tab.cmpEl && !tab.cmpEl.classList.contains('hidden')) positionCmdPopup(tab);
+    });
+  } catch (_) {}
 
   // 2.6 命令自动补全：菜单节点挂在 terminal-host 下，按光标位置绝对定位
   tab.cmpEl = document.createElement('div');
@@ -1462,7 +1468,7 @@ async function connectIntoTab(tab, session, protocol) {
     term.writeln(`${cyan}◆ 第 ${tab.attempts} 次连接尝试${reset} ${dim}${new Date().toLocaleTimeString()}${reset}`);
     term.writeln('\x1b[90m────────────────────────────────────────\x1b[0m');
   } else {
-    let ver = '2.8';
+    let ver = '2.9';
     try { ver = await api.appVersion(); } catch (_) {}
     term.writeln(`${cyan}OpenShell ${ver}${reset} · ${protocol.toUpperCase()}`);
     term.writeln('Copyright (c) 2026 OpenShell contributors. All rights reserved.');
@@ -1887,19 +1893,41 @@ function updateThemeMenu(theme) {
   if (l) l.classList.toggle('active', theme === 'light');
   if (d) d.classList.toggle('active', theme === 'dark');
 }
-/* ---------------- 2.8：命令补全候选栏不透明度（视图菜单 / 设置可调，30%–100%） ---------------- */
-const CMP_OPACITY_PRESETS = [78, 90, 100, 60, 45, 30];
+/* ---------------- 2.8 / 2.9：命令补全候选栏不透明度（视图下拉菜单 / 设置可调，30%–100%） ---------------- */
+const CMP_OPACITY_OPTIONS = [30, 40, 50, 60, 70, 78, 80, 90, 100];
+const CMP_OPACITY_DEFAULT_LIGHT = 78;
+const CMP_OPACITY_DEFAULT_DARK = 80;
 function clampCmpOpacity(v) {
   const n = Math.round(Number(v));
-  return Number.isFinite(n) ? Math.min(100, Math.max(30, n)) : 78;
+  return Number.isFinite(n) ? Math.min(100, Math.max(30, n)) : CMP_OPACITY_DEFAULT_LIGHT;
 }
 function cmpOpacityPercent(p, theme) {
   if (p && typeof p.cmpOpacity === 'number' && Number.isFinite(p.cmpOpacity)) return clampCmpOpacity(p.cmpOpacity);
-  return normalizeTheme(theme) === 'dark' ? 80 : 78;
+  return normalizeTheme(theme) === 'dark' ? CMP_OPACITY_DEFAULT_DARK : CMP_OPACITY_DEFAULT_LIGHT;
+}
+/* 2.9：视图菜单改为下拉选择百分比（不再点击循环切换）；设置中拖滑块即时生效 */
+function fillCmpOpacityOptions(percent) {
+  const sel = $('mi-cmp-opacity');
+  if (!sel || sel.tagName !== 'SELECT') return;
+  const cur = clampCmpOpacity(percent);
+  const vals = CMP_OPACITY_OPTIONS.slice();
+  if (!vals.includes(cur)) vals.push(cur);
+  vals.sort((a, b) => a - b);
+  const sig = vals.join(',');
+  if (sel.dataset.sig !== sig) {
+    sel.textContent = '';
+    vals.forEach((v) => {
+      const o = document.createElement('option');
+      o.value = String(v);
+      o.textContent = v + '%' + (v === CMP_OPACITY_DEFAULT_LIGHT ? '（默认）' : (CMP_OPACITY_OPTIONS.includes(v) ? '' : '（自定义）'));
+      sel.appendChild(o);
+    });
+    sel.dataset.sig = sig;
+  }
+  sel.value = String(cur);
 }
 function updateCmpMenu(percent) {
-  const mi = $('mi-cmp-opacity');
-  if (mi) mi.textContent = '补全候选栏不透明度：' + percent + '%（点击切换）';
+  fillCmpOpacityOptions(percent);
 }
 function applyCmpOpacity(theme, pref) {
   const percent = cmpOpacityPercent({ cmpOpacity: pref }, theme);
@@ -1915,15 +1943,10 @@ function setCmpOpacity(percent) {
   p.cmpOpacity = val;
   saveJSON(PREFS_KEY, p);
   applyCmpOpacity(normalizeTheme(p.theme), val);
+  // 设置弹窗若已打开，同步回填滑块与数值，避免两处显示不一致
+  if ($('s-cmp-opacity')) $('s-cmp-opacity').value = val;
+  if ($('s-cmp-opacity-val')) $('s-cmp-opacity-val').textContent = val + '%';
   return val;
-}
-function cycleCmpOpacity() {
-  const p = getPrefs();
-  const cur = cmpOpacityPercent(p, p.theme);
-  const idx = CMP_OPACITY_PRESETS.indexOf(cur);
-  const next = CMP_OPACITY_PRESETS[(idx + 1) % CMP_OPACITY_PRESETS.length];
-  setCmpOpacity(next);
-  status('补全候选栏不透明度：' + next + '%（可在「视图」菜单或设置中调整）');
 }
 function applyPrefs() {
   const p = getPrefs();
@@ -1941,15 +1964,25 @@ function applyPrefs() {
   applyCmpOpacity(theme, p.cmpOpacity);
 }
 
-/* ---------------- 专注模式：左侧会话栏向会话窗口收缩 ---------------- */
+/* ---------------- 2.9：专注模式，左侧会话栏整栏收起 ---------------- */
 function applySidebar() {
   const hidden = !!getPrefs().sidebarHidden;
   const app = document.querySelector('.app');
   if (app) app.classList.toggle('sidebar-hidden', hidden);
   const handle = $('sidebar-handle');
   if (handle) handle.title = (hidden ? '点击显示会话栏' : '点击隐藏会话栏');
-  // 2.8：隐藏时侧栏以右边缘为锚点向会话窗口收缩（clip-path），会话窗口位置与宽度不变，
-  // 终端无需重新 fit，也不会因列数变化导致内容重排。
+  // 2.9：侧栏收起后会话窗口向左扩展占满原侧栏区域（不再保留空白占位），
+  // 所有可见终端需要按新宽度重新适配行列；若补全菜单正打开，同步重新定位到输入光标。
+  if (typeof refitAllVisible === 'function') refitAllVisible();
+  setTimeout(() => {
+    tabs.forEach((t) => {
+      if (typeof isTabVisible !== 'function' || !isTabVisible(t)) return;
+      try { t.fit.fit(); } catch (_) {}
+      if (t.cmp && t.cmp.active && t.cmpEl && !t.cmpEl.classList.contains('hidden')) {
+        try { positionCmdPopup(t); } catch (_) {}
+      }
+    });
+  }, 220);
 }
 function toggleSidebar() {
   const p = getPrefs();
@@ -2662,11 +2695,10 @@ const menuActions = {
   'theme-dark': () => setThemeAndSave('dark'),
   'theme-light': () => setThemeAndSave('light'),
   'toggle-split': () => toggleSplit(),
-  'cmp-opacity': () => cycleCmpOpacity(),
   'font-larger': () => { const p = getPrefs(); p.fontSize = Math.min(24, (p.fontSize || 14) + 1); saveJSON(PREFS_KEY, p); applyPrefs(); },
   'font-smaller': () => { const p = getPrefs(); p.fontSize = Math.max(10, (p.fontSize || 14) - 1); saveJSON(PREFS_KEY, p); applyPrefs(); },
   'about': async () => {
-    let ver = '2.8';
+    let ver = '2.9';
     try { ver = await api.appVersion(); } catch (_) {}
     const mode = outputPaths.portable ? '免安装模式（数据随程序目录）' : '标准模式';
     alert(`openshell ${ver}\n开源 · 多协议 · 无注册 · 无有效期\n\n运行模式：${mode}\n默认输出目录：\n${outputPaths.root}\n\n许可证：MIT`);
@@ -2704,10 +2736,28 @@ document.addEventListener('keydown', (e) => {
   toggleSidebar();
 });
 bind('btn-settings', openSettings);
+// 2.9：设置中的不透明度滑块拖动即生效（实时预览并持久化），无需等到点「保存」才生效
 if ($('s-cmp-opacity')) $('s-cmp-opacity').addEventListener('input', (e) => {
-  const v = clampCmpOpacity(e.target.value);
+  const v = setCmpOpacity(e.target.value);
   if ($('s-cmp-opacity-val')) $('s-cmp-opacity-val').textContent = v + '%';
 });
+if ($('s-cmp-opacity')) $('s-cmp-opacity').addEventListener('change', (e) => {
+  const v = setCmpOpacity(e.target.value);
+  status('补全候选栏不透明度：' + v + '%');
+});
+// 2.9：视图菜单中的不透明度下拉选择（选择即生效，弹层不因点击选择框而收起）
+(function bindCmpOpacitySelect() {
+  const sel = $('mi-cmp-opacity');
+  if (!sel || sel.tagName !== 'SELECT') return;
+  ['click', 'mousedown', 'pointerdown', 'keydown'].forEach((ev) => {
+    sel.addEventListener(ev, (e) => e.stopPropagation());
+  });
+  sel.addEventListener('change', () => {
+    const v = setCmpOpacity(sel.value);
+    status('补全候选栏不透明度：' + v + '%');
+  });
+  fillCmpOpacityOptions(cmpOpacityPercent(getPrefs(), getPrefs().theme));
+})();
 $('btn-settings-save').onclick = () => {
   // 以现有偏好为基底合并，避免新增字段（高亮集 / 快速命令 / 同步输入 / 侧栏状态）被覆盖丢失
   const prev = getPrefs();
@@ -3497,7 +3547,7 @@ function updateCompletion(tab) {
   renderCmdPopup(tab);
 }
 function positionCmdPopup(tab) {
-  const el = tab.cmpEl, host = (el && el.parentElement) || $('terminal-host'), term = tab.term;
+  const el = tab && tab.cmpEl, host = (el && el.parentElement) || $('terminal-host'), term = tab && tab.term;
   if (!el || !host || !term || !term.element) return;
   const screen = term.element.querySelector('.xterm-screen');
   if (!screen) return;
@@ -3508,12 +3558,17 @@ function positionCmdPopup(tab) {
   const cellH = sRect.height / Math.max(1, term.rows);
   const buf = term.buffer.active;
   const cx = buf.cursorX || 0, cy = buf.cursorY || 0;
-  const pw = el.offsetWidth || 380, ph = el.offsetHeight || 220;
-  let left = sRect.left - hostRect.left + cx * cellW;
-  let top = sRect.top - hostRect.top + (cy + 1) * cellH + 4;
-  left = Math.max(6, Math.min(left, hostRect.width - pw - 8));
+  const pw = el.offsetWidth || 200, ph = el.offsetHeight || 160;
+  // 2.9：候补栏跟随输入光标——水平锚定在光标所在列，垂直贴在光标行下方
+  const caretX = sRect.left - hostRect.left + cx * cellW;
+  const caretTop = sRect.top - hostRect.top + cy * cellH;
+  let left = caretX;
+  // 右侧空间不足时改为贴光标左侧弹出，保持紧贴光标而不被窗口边缘裁掉
+  if (left + pw > hostRect.width - 8) left = Math.max(6, caretX - pw);
+  left = Math.max(6, Math.min(left, Math.max(6, hostRect.width - pw - 8)));
+  let top = caretTop + cellH + 4;
   // 光标在屏幕底部时向上弹出，避免被终端区域裁剪
-  if (top + ph > hostRect.height - 4) top = sRect.top - hostRect.top + cy * cellH - ph - 4;
+  if (top + ph > hostRect.height - 4) top = caretTop - ph - 4;
   top = Math.max(4, top);
   el.style.left = Math.round(left) + 'px';
   el.style.top = Math.round(top) + 'px';
@@ -3541,13 +3596,8 @@ function renderCmdPopup(tab) {
     hit.textContent = c.cmd.slice(0, base.length);
     term.appendChild(hit);
     term.appendChild(document.createTextNode(c.cmd.slice(base.length)));
-    const desc = document.createElement('span');
-    desc.className = 'cmd-desc';
-    desc.textContent = c.desc;
-    const tag = document.createElement('span');
-    tag.className = 'cmd-tag' + (c.oe ? ' oe' : '');
-    tag.textContent = (c.oe ? 'openEuler · ' : '') + c.cat;
-    row.append(term, desc, tag);
+    // 2.9：仅显示匹配命令本身（不显示命令说明与所属系统）
+    row.appendChild(term);
     el.appendChild(row);
   });
   const foot = document.createElement('div');
@@ -3561,6 +3611,10 @@ function renderCmdPopup(tab) {
   el.appendChild(foot);
   el.classList.remove('hidden');
   positionCmdPopup(tab);
+  // 回显 / 光标移动后可能落后一帧，再校正一次位置
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => { if (tab.cmp === st && tab.cmp && tab.cmp.active && tab.cmpEl && !tab.cmpEl.classList.contains('hidden')) positionCmdPopup(tab); });
+  }
 }
 /* Tab：接受当前选中的候选，补一个空格并关闭菜单 */
 function acceptCompletion(tab) {
@@ -3678,7 +3732,7 @@ if (!api || !Fmt || !Terminal || !FitAddon || !TTools || !window.CommandDict) {
         outputPaths = d;
         if ($('be-dir') && !$('be-dir').value) $('be-dir').value = d.exports;
         const sr = $('status-right');
-        if (sr) sr.textContent = 'openshell 2.8 · MIT · ' + (d.portable ? '免安装模式 · 数据目录 ' + d.root : '输出目录 ' + d.root);
+        if (sr) sr.textContent = 'openshell 2.9 · MIT · ' + (d.portable ? '免安装模式 · 数据目录 ' + d.root : '输出目录 ' + d.root);
       }
     }).catch(() => {});
   }

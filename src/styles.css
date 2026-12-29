@@ -157,6 +157,18 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .menu-popup button.active { color: var(--accent-ink); font-weight: 600; }
 .menu-popup button.active::after { content: '当前'; font-size: 10.5px; font-weight: 400; color: var(--muted); }
 .menu-popup hr { border: 0; border-top: 1px solid var(--border); margin: 4px 2px; }
+/* 2.9：视图菜单中的下拉选择项（补全候选栏不透明度） */
+.menu-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 5px 9px; border-radius: 5px; font-size: 12.5px; color: var(--text); white-space: nowrap;
+}
+.menu-row label { color: var(--text); font-size: 12.5px; }
+.menu-select {
+  height: 24px; padding: 0 4px; font-size: 12px; border-radius: 5px;
+  border: 1px solid var(--border-strong); background: var(--panel); color: var(--text);
+  font-family: var(--font-mono); cursor: pointer;
+}
+.menu-select:focus { outline: 1px solid var(--accent); outline-offset: 1px; }
 
 /* ==========================================================================
    主体：会话栏 / 分界线 / 主工作区
@@ -165,13 +177,10 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .sidebar {
   width: 212px; flex: 0 0 212px; background: var(--panel-2);
   border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0;
-  /* 2.8：隐藏会话栏时，会话栏保持占位并以右边缘为锚点向会话窗口收缩（clip-path 裁剪），
-     会话窗口的位置与宽度保持不变，终端不重排；分界线按钮留在原处点击即可恢复。 */
-  clip-path: inset(0 0 0 0);
-  transition: clip-path .18s ease;
 }
-.app.sidebar-hidden .sidebar { clip-path: inset(0 0 0 100%); pointer-events: none; }
-/* 分界线切换按钮：始终位于会话窗口左缘（隐藏后仍在原位置），点击即可恢复 */
+/* 2.9：隐藏会话栏时整栏收起，不再保留空白占位；会话窗口向左扩展占满，并重新适配终端 */
+.app.sidebar-hidden .sidebar { display: none; }
+/* 分界线切换按钮：始终位于会话窗口左缘（隐藏后仍在最左侧），点击即可恢复 */
 .sidebar-handle {
   flex: 0 0 10px; width: 10px; position: relative; z-index: 6;
   background: var(--panel-2); border-right: 1px solid var(--border); cursor: pointer;
@@ -643,7 +652,7 @@ body.resizing, body.resizing * { user-select: none !important; -webkit-user-sele
    2.6 / 2.7 命令自动补全候选：半透明浮层（背景模糊，不遮挡终端内容）
    ========================================================================== */
 .cmd-popup {
-  position: absolute; z-index: 12; min-width: 340px; max-width: min(520px, calc(100% - 12px));
+  position: absolute; z-index: 12; min-width: 0; max-width: min(420px, calc(100% - 12px));
   background: var(--cmp-bg);
   -webkit-backdrop-filter: blur(8px) saturate(140%);
   backdrop-filter: blur(8px) saturate(140%);
@@ -653,17 +662,12 @@ body.resizing, body.resizing * { user-select: none !important; -webkit-user-sele
   user-select: none; -webkit-user-select: none;
 }
 .cmd-popup.hidden { display: none; }
-.cmd-item { display: flex; align-items: baseline; gap: 10px; padding: 4px 9px; border-radius: 5px; cursor: pointer; }
+/* 2.9：候选栏仅显示匹配命令本身（不显示命令说明与所属系统），随输入光标定位 */
+.cmd-item { display: flex; align-items: baseline; gap: 10px; padding: 3px 9px; border-radius: 5px; cursor: pointer; }
 .cmd-item:hover { background: var(--hover); }
 .cmd-item.selected { background: var(--cmp-sel); box-shadow: inset 2px 0 0 var(--accent); }
-.cmd-term { color: var(--text); font-weight: 600; white-space: nowrap; min-width: 118px; }
+.cmd-term { color: var(--text); font-weight: 600; white-space: nowrap; }
 .cmd-hit { color: var(--accent-ink); font-weight: 700; }
-.cmd-desc {
-  flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-family: var(--font-ui); font-size: 11.5px;
-}
-.cmd-tag { flex: none; font-size: 10.5px; color: var(--muted); white-space: nowrap; font-family: var(--font-ui); }
-.cmd-tag.oe { color: var(--accent-ink); }
 .cmd-foot {
   display: flex; justify-content: space-between; gap: 12px; padding: 4px 9px 2px; margin-top: 3px;
   border-top: 1px solid var(--border); color: var(--muted); font-size: 10.5px;

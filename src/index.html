@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self';" />
-  <title>openshell 2.8 · 多协议终端与网络拓扑配置工具</title>
+  <title>openshell 2.9 · 多协议终端与网络拓扑配置工具</title>
   <link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -79,7 +79,10 @@
             <button data-action="theme-dark" id="mi-theme-dark">深色背景（石墨 · 夜间）</button>
             <hr />
             <button data-action="toggle-split">左右分屏（开 / 关）</button>
-            <button data-action="cmp-opacity" id="mi-cmp-opacity">补全候选栏不透明度：78%（点击切换）</button>
+            <div class="menu-row" id="mi-cmp-row">
+              <label for="mi-cmp-opacity">补全候选栏不透明度</label>
+              <select id="mi-cmp-opacity" class="menu-select" aria-label="补全候选栏不透明度"></select>
+            </div>
             <hr />
             <button data-action="font-larger">放大字体</button>
             <button data-action="font-smaller">缩小字体</button>
@@ -147,7 +150,7 @@
           </div>
           <div id="terminal-host" class="terminal-host">
             <div id="empty-state" class="empty-state">
-              <h2>openshell 2.8</h2>
+              <h2>openshell 2.9</h2>
               <p>从左侧选择会话，或点击“新建会话”开始连接。</p>
               <p class="muted">支持 SSH、Telnet、RLOGIN、SFTP、FTP、RDP、串口、本地终端与原始 TCP。</p>
               <p class="muted">顶栏「视图」可切换浅色 / 深色背景与分屏；把标签拖到另一个标签或窗格边缘即可分栏。</p>
@@ -176,7 +179,7 @@
           <span class="status-right">
             <button id="btn-sync-input" class="status-toggle" title="开启后，输入会同时发送到所有已连接的终端标签（仅当前活动标签的输入被广播）">同步输入：关</button>
             <button id="btn-autocomplete" class="status-toggle" title="输入命令首字母自动匹配（Linux / openEuler 常用命令）；Tab 补全，↑↓ 选择，Esc 取消">补全：开</button>
-            <span id="status-right">openshell 2.8 · MIT · 输出目录 D:\openshell</span>
+            <span id="status-right">openshell 2.9 · MIT · 输出目录 D:\openshell</span>
           </span>
         </footer>
       </main>
@@ -511,7 +514,7 @@
       <p class="muted">按公开产品文档与常见配置格式整理，仅供选型参考，不代表逐版本精确核对。</p>
       <div class="compare-scroll">
         <table class="compare-table">
-          <thead><tr><th>功能类别</th><th>OpenShell 2.8</th><th>Xshell 8</th><th>SecureCRT 9</th></tr></thead>
+          <thead><tr><th>功能类别</th><th>OpenShell 2.9</th><th>Xshell 8</th><th>SecureCRT 9</th></tr></thead>
           <tbody>
             <tr><td>SSH 终端</td><td class="yes">支持（密码 / 私钥）</td><td class="yes">支持</td><td class="yes">支持</td></tr>
             <tr><td>Telnet</td><td class="yes">支持（自动登录可选）</td><td class="yes">支持</td><td class="yes">支持</td></tr>
@@ -570,7 +573,7 @@
       <label class="block-label">认证配置文件（每行一条：名称 | 用户名 | 密码/私钥 | 私钥路径；密码不存入配置）
         <textarea id="s-authprofiles" rows="3" spellcheck="false" placeholder="运维账号 | ops | password&#10;堡垒机密钥 | ops | privatekey | D:\keys\id_rsa"></textarea>
       </label>
-      <p class="muted">终端操作：在终端区域或标签页上右键菜单可复制/粘贴/全选/重连；快捷键 Ctrl+Shift+C 复制、Ctrl+Shift+V 粘贴、Ctrl+Shift+A 全选、Ctrl+F 查找。输入命令首字母会弹出半透明的 Linux / openEuler 常用命令候选（不透明度可在本设置或「视图」菜单调整）：Tab 补全、↑↓ 选择（命令行实时切换）、Enter 执行、Esc 取消；可在状态栏「补全」按钮或本设置中关闭。会话栏与工作区分界线上的按钮可隐藏 / 显示会话栏（隐藏会话栏时会话栏向会话窗口收缩，终端位置与宽度不变）；顶栏「视图」可切换浅色/深色背景与左右分屏（每个窗格独立会话，右键标签或终端亦可在右侧分屏打开）；把标签拖到另一个标签上即可并排分栏，拖到窗格左 / 右边缘可在该侧新开一栏，拖到窗格中间可在该窗格显示；右侧滚动条常驻，可随时向下拖动查看最新输出，无需 clear 清屏。</p>
+      <p class="muted">终端操作：在终端区域或标签页上右键菜单可复制/粘贴/全选/重连；快捷键 Ctrl+Shift+C 复制、Ctrl+Shift+V 粘贴、Ctrl+Shift+A 全选、Ctrl+F 查找。输入命令首字母会在输入光标处弹出半透明的 Linux / openEuler 常用命令候选（只显示匹配命令，不透明度可在本设置或「视图」下拉菜单调整，拖动即生效）：Tab 补全、↑↓ 选择（命令行实时切换）、Enter 执行、Esc 取消；可在状态栏「补全」按钮或本设置中关闭。会话栏与工作区分界线上的按钮可隐藏 / 显示会话栏（隐藏会话栏时整栏收起，会话窗口向左扩展占满并重新适配终端）；顶栏「视图」可切换浅色/深色背景与左右分屏（每个窗格独立会话，右键标签或终端亦可在右侧分屏打开）；把标签拖到另一个标签上即可并排分栏，拖到窗格左 / 右边缘可在该侧新开一栏，拖到窗格中间可在该窗格显示；右侧滚动条常驻，可随时向下拖动查看最新输出，无需 clear 清屏。</p>
       <div class="modal-foot"><span class="spacer"></span><button id="btn-settings-save" class="primary">保存</button></div>
     </div>
   </div>
