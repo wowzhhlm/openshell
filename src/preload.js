@@ -55,7 +55,8 @@ const SEND_CHANNELS = [
   'ftp:close',
   'log:write',
   'log:end',
-  'ui:setBackground'
+  'ui:setBackground',
+  'ui:setTheme'
 ];
 
 const ON_CHANNELS = [
@@ -82,6 +83,8 @@ contextBridge.exposeInMainWorld('openshell', {
   setContextGuard: (v) => { try { ipcRenderer.sendSync('ctx:guard', !!v); } catch (_) {} },
   // 2.7 主题切换时同步原生窗口背景色，避免拖动/缩放窗口时闪出错误底色
   setWindowBackground: (color) => send('ui:setBackground', color),
+  // 2.11 昼夜主题同步：通知主进程记录当前主题并推送给已打开的拓扑窗口
+  setTheme: (theme) => send('ui:setTheme', theme === 'dark' ? 'dark' : 'light'),
   // 2.10 会话栏收起 / 展开时同步收放原生窗口宽度（保持会话主区宽度不变）
   setSidebarCollapsed: (collapsed, width) => invoke('ui:setSidebarCollapsed', { collapsed: !!collapsed, width: Number(width) || 212 }),
   appVersion: () => invoke('app:version'),

@@ -7,20 +7,34 @@
    设备节点注册 — eNSP 风格机箱外观
    ============================================================ */
 
+/** 读取主题 CSS 变量（画布内文字颜色随纸白/石墨切换） */
+function _tpVar(name, fallback) {
+  try {
+    if (typeof getComputedStyle === 'function' && document.body) {
+      var v = getComputedStyle(document.body).getPropertyValue(name);
+      if (v && v.trim()) return v.trim();
+    }
+  } catch (e) {}
+  return fallback;
+}
+
 /** 为节点添加统一的厂商/VLAN/名称标签 */
 function _addNodeLabels(group, cfg, w, h, nameY) {
   var d = cfg.data || {};
-  // 厂商标签 (图标上方, 红色小字)
+  var labelColor = _tpVar('--node-label', '#1f2328');
+  var subColor = _tpVar('--node-sub', '#57606a');
+  var vendorColor = _tpVar('--danger', '#b42318');
+  // 厂商标签 (图标上方, 小字)
   if (d.vendor && d.vendor !== 'endpoint') {
     var vl = d.vendor;
     for (var vi = 0; vi < VendorList.length; vi++) { if (VendorList[vi].slug === d.vendor) { vl = VendorList[vi].label.replace(/\(.*\)/, '').trim(); break; } }
-    group.addShape('text', { attrs: { x: w/2, y: -4, text: '[' + vl + ']', fill: '#DC2626', fontSize: 10, fontWeight: 'bold', fontFamily: 'Segoe UI,PingFang SC,Microsoft YaHei,sans-serif', textAlign: 'center', textBaseline: 'bottom' }, name: 'vendor-text' });
+    group.addShape('text', { attrs: { x: w/2, y: -4, text: '[' + vl + ']', fill: vendorColor, fontSize: 10, fontWeight: 'bold', fontFamily: 'Segoe UI,PingFang SC,Microsoft YaHei,sans-serif', textAlign: 'center', textBaseline: 'bottom' }, name: 'vendor-text' });
   }
   // 设备名称 (图标下方)
-  group.addShape('text', { attrs: { x: w/2, y: nameY || h + 6, text: cfg.label || '', fill: '#1E293B', fontSize: 11, fontFamily: 'Segoe UI,PingFang SC,Microsoft YaHei,sans-serif', textAlign: 'center', textBaseline: 'top' }, name: 'label-text' });
-  // VLAN 信息 (名称下方, 灰色小字)
+  group.addShape('text', { attrs: { x: w/2, y: nameY || h + 6, text: cfg.label || '', fill: labelColor, fontSize: 11, fontFamily: 'Segoe UI,PingFang SC,Microsoft YaHei,sans-serif', textAlign: 'center', textBaseline: 'top' }, name: 'label-text' });
+  // VLAN 信息 (名称下方, 次要色小字)
   if (d.vlan) {
-    group.addShape('text', { attrs: { x: w/2, y: (nameY || h + 6) + 13, text: 'VLAN:' + d.vlan, fill: '#64748B', fontSize: 9, fontFamily: 'Segoe UI,PingFang SC,Microsoft YaHei,sans-serif', textAlign: 'center', textBaseline: 'top' }, name: 'vlan-text' });
+    group.addShape('text', { attrs: { x: w/2, y: (nameY || h + 6) + 13, text: 'VLAN:' + d.vlan, fill: subColor, fontSize: 9, fontFamily: 'Segoe UI,PingFang SC,Microsoft YaHei,sans-serif', textAlign: 'center', textBaseline: 'top' }, name: 'vlan-text' });
   }
 }
 
@@ -221,7 +235,7 @@ function createGraph(divId) {
   var width = container.offsetWidth || 1200;
   var height = container.offsetHeight || 800;
 
-  var grid = new G6.Grid();
+  var grid = null;
   var minimap = new G6.Minimap({ size: [160, 120], className: 'g6-minimap' });
 
   var g = new G6.Graph({
@@ -234,10 +248,10 @@ function createGraph(divId) {
       'drag-canvas',
       'zoom-canvas',
     ] },
-    plugins: [grid, minimap],
+    plugins: [minimap],
     defaultNode: {
       type: 'router', size: [56, 56],
-      labelCfg: { style: { fill: '#1E293B', fontSize: 12, fontFamily: 'Segoe UI,PingFang SC,Microsoft YaHei,sans-serif' } },
+      labelCfg: { style: { fill: _tpVar('--node-label', '#1f2328'), fontSize: 12, fontFamily: 'Segoe UI,PingFang SC,Microsoft YaHei,sans-serif' } },
       anchorPoints: [[0.5,0],[0.5,1],[0,0.5],[1,0.5]],
     },
     defaultEdge: { type: 'topo-edge' },
@@ -566,7 +580,7 @@ function _renderPortList(containerId, ports, groupName, nodeId) {
   ports.forEach(function(p) {
     if (p.category !== curCat) {
       curCat = p.category;
-      html += '<div class="port-cat-label">' + (p.category === 'optical' ? '🔆 SFP 光口' : '🔌 RJ45 电口') + '</div>';
+      html += '<div class="port-cat-label">' + (p.category === 'optical' ? 'SFP 光口' : 'RJ45 电口') + '</div>';
     }
     var used = _isPortUsed(nodeId, p.port);
     var usedClass = used ? ' port-used' : '';
@@ -631,6 +645,7 @@ function portModalCancel() {
 }
 
 function _portLabel(model, port) {
+  if (port != null && /[A-Za-z]/.test(String(port))) return String(port); // 导入的命名端口（如 Gi0/0/1）直接显示
   var t = (model.data && model.data.type) || model.type;
   var pf = (t && PortPrefix[t]) ? PortPrefix[t] : '';
   return pf ? pf + '/' + port : 'Port' + port;
@@ -851,17 +866,96 @@ function clearDiagram(g) {
 }
 function exportDiagram(g) {
   if (!g) return '{}';
-  return JSON.stringify({ nodes: g.getNodes().map(function(n){return n.getModel();}), edges: g.getEdges().map(function(e){return e.getModel();}) }, null, 2);
+  var out = {
+    schemaVersion: 2,
+    nodes: g.getNodes().map(function(n){return n.getModel();}),
+    edges: g.getEdges().map(function(e){return e.getModel();})
+  };
+  try {
+    if (typeof TopoModel !== 'undefined' && typeof SmartConfig !== 'undefined') {
+      out.model = TopoModel.toModelV2(SmartConfig.fromGraph(g));
+    }
+  } catch (e) {}
+  return JSON.stringify(out, null, 2);
 }
+
+/** 把规范化拓扑（devices / edges）渲染到画布：分层布局 + 字段回填 */
+function applyTopologyToGraph(g, rawTopology) {
+  if (!g) return null;
+  var t = (typeof SmartConfig !== 'undefined' && SmartConfig.normalize) ? SmartConfig.normalize(rawTopology) : rawTopology;
+  var devices = (t && t.devices) || [];
+  var edgesIn = (t && (t.edges || t.links)) || [];
+  var levelY = { router: 70, core_switch: 200, agg_switch: 330, acc_switch: 460, switch: 330, pc: 600, server: 600, camera: 600, nvr: 600 };
+  var groups = {};
+  devices.forEach(function(d) {
+    var lv = levelY[d.type] != null ? levelY[d.type] : 600;
+    (groups[lv] = groups[lv] || []).push(d);
+  });
+  var idMap = {}, nodes = [];
+  Object.keys(groups).map(Number).sort(function(a, b) { return a - b; }).forEach(function(y) {
+    var arr = groups[y], n = arr.length;
+    var gap = Math.max(110, Math.min(190, 1000 / Math.max(n, 1)));
+    var startX = 540 - (n - 1) * gap / 2;
+    arr.forEach(function(d, i) {
+      var id = String(d.id || ('n' + (nodes.length + 1)));
+      while (idMap[id] && idMap[id] !== id) id = id + '_';
+      idMap[d.id] = id; idMap[d.name] = id;
+      var data = {
+        key: id, category: d.type, type: d.type, name: d.name,
+        vendor: d.vendor || ((typeof isEndpointDevice === 'function' && isEndpointDevice(d.type)) ? 'endpoint' : ''),
+        ip: d.ip || '', gateway: d.gateway || '', mask: d.mask || '255.255.255.0',
+        vlan: d.vlan || '', ports: d.ports || 0,
+        switchLayer: d.switchLayer || '',
+        customVlans: (d.customVlans || []).map(function(v) { return { id: String(v.id || ''), name: v.name || '', desc: v.desc || '', ip: v.ip || '', mask: v.mask || '' }; }),
+        loopback: d.loopback || '', snmpCommunity: d.snmpCommunity || '',
+        adminUser: d.adminUser || '', adminPassword: d.adminPassword || '',
+        ntpServer: d.ntpServer || '', logHost: d.logHost || '', routerId: d.routerId || '',
+        dhcpRelayServer: d.dhcpRelayServer || '', features: d.features || {}
+      };
+      if (typeof FeatureList !== 'undefined') {
+        FeatureList.forEach(function(f) { data['feature_' + f.slug] = !!(d.features && d.features[f.slug]); });
+      }
+      nodes.push({ id: id, type: d.type, x: startX + i * gap, y: y, label: buildNodeDisplayLabel(data), data: data });
+    });
+  });
+  var edges = [];
+  edgesIn.forEach(function(e, i) {
+    var s = idMap[e.source] || e.source, tg = idMap[e.target] || e.target;
+    if (!s || !tg) return;
+    var dd = e.data || e;
+    var lp = dd.fromPort != null ? dd.fromPort : dd.sourcePort;
+    var rp = dd.toPort != null ? dd.toPort : dd.targetPort;
+    edges.push({
+      id: 'e' + (i + 1), source: s, target: tg,
+      data: { fromPort: lp != null && lp !== '' ? lp : '', toPort: rp != null && rp !== '' ? rp : '', linkType: dd.linkType || dd.type || 'copper' }
+    });
+  });
+  g.changeData({ nodes: nodes, edges: edges });
+  try { if (typeof setMaxId === 'function') setMaxId(nodes); } catch (e) {}
+  try { g.fitView(40); } catch (e2) {}
+  try { if (typeof updateStatusBarG6 === 'function') updateStatusBarG6(g); } catch (e3) {}
+  undoStack = [];
+  try { if (typeof pushUndo === 'function') pushUndo(g); } catch (e4) {}
+  return { nodes: nodes.length, edges: edges.length };
+}
+
 function importDiagram(g, json) {
   if (!g) return;
   try {
     var data = JSON.parse(json);
     if (data.nodeDataArray) { data.nodes = data.nodeDataArray; data.edges = data.linkDataArray || []; }
-    g.changeData(data);
+    // 模型 v2 / 拓扑 v1 / YAML·CSV 文本（当没有 G6 nodes 时走转换器）
+    if (!data.nodes && (data.schemaVersion === 2 || data.devices || data.interfaces)) {
+      var topo = null;
+      if (typeof TopoModel !== 'undefined' && TopoModel.isV2 && TopoModel.isV2(data)) topo = TopoModel.fromModelV2(data);
+      else if (typeof TopoConvert !== 'undefined' && data.devices) topo = data;
+      if (topo) { applyTopologyToGraph(g, topo); return; }
+    }
+    g.changeData({ nodes: data.nodes || [], edges: data.edges || [] });
     if (data.nodes) setMaxId(data.nodes);
     updateStatusBarG6(g);
     undoStack = [];
+    try { g.fitView(40); } catch (e5) {}
   } catch (err) { alert('导入失败：JSON 格式不正确。\n' + err.message); }
 }
 function loadPreset(g, presetKey) {
@@ -902,6 +996,21 @@ function initG6(divId) {
   document.querySelectorAll('.link-type-btn').forEach(function(b) {
     b.addEventListener('click', function() { setCurrentLinkType(b.getAttribute('data-link-type')); });
   });
+  // 画布自适应：窗口缩放时同步 G6 画布尺寸
+  if (typeof window !== 'undefined' && !window.__topoResizeBound) {
+    window.__topoResizeBound = true;
+    var _resizeTimer = null;
+    window.addEventListener('resize', function() {
+      if (_resizeTimer) clearTimeout(_resizeTimer);
+      _resizeTimer = setTimeout(function() {
+        if (!graph || graph.destroyed) return;
+        var c = document.getElementById(divId);
+        if (!c) return;
+        var w = c.clientWidth, h = c.clientHeight;
+        if (w > 0 && h > 0) { try { graph.changeSize(w, h); } catch (e) {} }
+      }, 80);
+    });
+  }
   return graph;
 }
 

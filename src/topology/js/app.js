@@ -9,9 +9,8 @@
   function bootstrap() {
     if (typeof G6 === 'undefined') {
       document.body.innerHTML =
-        '<div style="padding:40px;text-align:center;color:#EF4444;font-family:sans-serif;">' +
-        '<h2>G6 加载失败</h2><p>请检查网络连接，确保可以访问 CDN。</p>' +
-        '<p><code>https://unpkg.com/@antv/g6@4.8.24/dist/g6.min.js</code></p></div>';
+        '<div style="padding:40px;text-align:center;color:#b42318;font-family:sans-serif;">' +
+        '<h2>G6 加载失败</h2><p>请确认安装目录下 <code>src/topology/vendor/g6.min.js</code> 存在（本地离线加载，不依赖 CDN）。</p></div>';
       return;
     }
 
@@ -24,6 +23,12 @@
 
     // 2. 初始化右侧面板 (填充表单/功能勾选/按钮事件)
     initUIController();
+
+    // 2.1 主题：按当前主题重绘画布文字颜色（纸白 / 石墨）
+    if (typeof TopoTheme !== 'undefined') {
+      TopoTheme.recolorGraph();
+      if (TopoTheme.setTitle) TopoTheme.setTitle();
+    }
 
     // 3. 工具栏绑定
     wireToolbar();
@@ -40,6 +45,7 @@
       import: toolbarImport,
       preset: toolbarPreset,
       mode: toolbarToggleMode,
+      applyTopology: function (topo) { return applyTopologyToGraph(graph, topo); },
     };
   }
 

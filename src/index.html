@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self';" />
-  <title>openshell 2.10 · 多协议终端与网络拓扑配置工具</title>
+  <title>openshell 2.11 · 多协议终端与网络拓扑配置工具</title>
   <link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -150,7 +150,7 @@
           </div>
           <div id="terminal-host" class="terminal-host">
             <div id="empty-state" class="empty-state">
-              <h2>openshell 2.10</h2>
+              <h2>openshell 2.11</h2>
               <p>从左侧选择会话，或点击“新建会话”开始连接。</p>
               <p class="muted">支持 SSH、Telnet、RLOGIN、SFTP、FTP、RDP、串口、本地终端与原始 TCP。</p>
               <p class="muted">顶栏「视图」可切换浅色 / 深色背景与分屏；把标签拖到另一个标签或窗格边缘即可分栏。</p>
@@ -179,7 +179,7 @@
           <span class="status-right">
             <button id="btn-sync-input" class="status-toggle" title="开启后，输入会同时发送到所有已连接的终端标签（仅当前活动标签的输入被广播）">同步输入：关</button>
             <button id="btn-autocomplete" class="status-toggle" title="输入命令首字母自动匹配（Linux / openEuler 常用命令）；Tab 补全，↑↓ 选择，Esc 取消">补全：开</button>
-            <span id="status-right">openshell 2.10 · MIT · 输出目录 D:\openshell</span>
+            <span id="status-right">openshell 2.11 · MIT · 输出目录 D:\openshell</span>
           </span>
         </footer>
       </main>
@@ -514,7 +514,7 @@
       <p class="muted">按公开产品文档与常见配置格式整理，仅供选型参考，不代表逐版本精确核对。</p>
       <div class="compare-scroll">
         <table class="compare-table">
-          <thead><tr><th>功能类别</th><th>OpenShell 2.10</th><th>Xshell 8</th><th>SecureCRT 9</th></tr></thead>
+          <thead><tr><th>功能类别</th><th>OpenShell 2.11</th><th>Xshell 8</th><th>SecureCRT 9</th></tr></thead>
           <tbody>
             <tr><td>SSH 终端</td><td class="yes">支持（密码 / 私钥）</td><td class="yes">支持</td><td class="yes">支持</td></tr>
             <tr><td>Telnet</td><td class="yes">支持（自动登录可选）</td><td class="yes">支持</td><td class="yes">支持</td></tr>
@@ -676,18 +676,29 @@
     <div id="linux-resize" class="float-resize" title="拖动调整面板大小"></div>
   </div>
 
-  <!-- 下发配置到交换机 -->
+  <!-- 下发配置到交换机（2.11：厂商感知 / diff 预览 / 回滚 / 快照） -->
   <div id="deploy-modal" class="modal hidden">
     <div class="modal-box small">
       <div class="modal-head"><h3>下发配置到交换机</h3><button class="modal-close">×</button></div>
-      <p class="muted">从“网络拓扑与配置生成”生成配置后，粘贴到此处，选择已有的 SSH 会话作为目标，一键下发（自动进入 system-view、下发后 save）。请确认会话凭据已保存。</p>
+      <p class="muted">从“网络拓扑与配置生成”生成配置后粘贴到此处。先点“拉取现网并对比”可只读获取设备 running-config 并计算最小增量与回滚脚本；确认后下发会按厂商自动进入配置视图、仅下发差异命令，无报错才保存，并在“导出\设备快照”留下下发前后配置快照。</p>
       <label>目标会话<select id="deploy-session"></select></label>
-      <textarea id="deploy-text" rows="12" placeholder="在此粘贴交换机配置命令，例如：&#10;system-view&#10;vlan batch 10 20&#10;interface GigabitEthernet0/0/1&#10;port link-type access&#10;port default vlan 10"></textarea>
+      <label>设备厂商<select id="deploy-vendor">
+        <option value="">通用（VRP 风格：system-view / return / save）</option>
+        <option value="huawei">华为 VRP（system-view / return / save）</option>
+        <option value="h3c">H3C Comware（system-view / return / save）</option>
+        <option value="cisco">思科 IOS（configure terminal / end / write memory）</option>
+        <option value="ruijie">锐捷 RGOS（configure terminal / end / write memory）</option>
+        <option value="tplink">TP-Link（configure / end / write memory）</option>
+      </select></label>
+      <textarea id="deploy-text" rows="10" placeholder="在此粘贴交换机配置命令，例如：&#10;system-view&#10;vlan batch 10 20&#10;interface GigabitEthernet0/0/1&#10;port link-type access&#10;port default vlan 10"></textarea>
+      <label>回滚脚本（对比预览后生成，可复制保存）<textarea id="deploy-rollback" rows="5" readonly placeholder="点击“拉取现网并对比”后，这里会出现反向回滚命令"></textarea></label>
       <div class="modal-foot">
+        <button id="btn-deploy-preview">拉取现网并对比</button>
+        <button id="btn-deploy-copy-rollback">复制回滚脚本</button>
         <button id="btn-deploy-do" class="primary">下发并保存配置</button>
         <span class="spacer"></span><button class="cancel">关闭</button>
       </div>
-      <div id="deploy-result" class="muted"></div>
+      <div id="deploy-result" class="muted" style="white-space:pre-wrap;max-height:260px;overflow:auto;"></div>
     </div>
   </div>
 

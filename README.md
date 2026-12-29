@@ -1,8 +1,24 @@
-# openshell 2.10.0
+# openshell 2.11.0
 
 开源、轻量、无需注册且无有效期的**多协议终端客户端 + 网络拓扑配置工具**。
 
-`openshell 2.10.0` 是当前正式版本（侧栏收起改为原生窗口从左侧同步收放、补全候选栏不透明度真实可见生效、候选栏恢复显示命令简介），由 v2.9.0 正常版本迭代而来；源码与完整产出统一位于 `D:\openshell\`，GitHub 仓库为 `wowzhhlm/openshell`。本项目为从零实现的干净房间（clean-room）客户端，不使用 Xshell / SecureCRT 的代码、签名、品牌资源或任何专有组件。
+`openshell 2.11.0` 是当前正式版本（网络拓扑配置工具按 P0/P1/P2 路线完成重大进化：安全默认值、声明式多厂商引擎、可调前缀规划器、配置 diff 幂等下发、内部模型 v2 与多格式导入导出、现网比对；同时彻底清理上游不明授权代码，全项目可明确以 MIT 分发），由 v2.10.0 正常版本迭代而来；源码与完整产出统一位于 `D:\openshell\`，GitHub 仓库为 `wowzhhlm/openshell`。本项目为从零实现的干净房间（clean-room）客户端，不使用 Xshell / SecureCRT 的代码、签名、品牌资源或任何专有组件。
+
+**v2.11 迭代说明（网络拓扑工具 P0/P1/P2 进化 · 清理上游代码 · MIT）**：
+
+- **P0 安全与基线**：生成配置不再出现 `community public`——未填或弱 SNMP 团体名统一输出占位符 `CHANGE_ME_RO_COMMUNITY`，空/弱口令输出 `CHANGE_ME_STRONG_PASSWORD`；新增安全基线功能（AAA 本地管理员、关闭 Telnet 仅保留 SSH、NTP、日志主机、会话超时）；SNMP 弱团体名与默认口令接入体检规则。
+- **P0 体检 7 → 20+ 规则**：结构类（无上联、单上联、同对端上联、核心单点、层级倒置、未启用 STP 的环路）、地址类（IP 重复/非法/网络号/广播地址、网关跨网段、网关不在设备上、网段重叠、链路网段不匹配、网段耗尽、管理与业务重叠）、VLAN 类（重复/越界/多网段/默认 VLAN/未定义引用/Trunk 不一致/VLANIF 单点）、安全类（弱团体名、默认凭据、明文 Telnet），全部有单测覆盖。
+- **P0 拓扑窗口接入主题**：新增 `css/theme.css` 与 `js/theme.js`，拓扑窗口使用与主程序一致的纸白 / 石墨主题并随主窗口切换同步；全部 emoji 改为内联 SVG 或文字；标题版本跟随主程序（2.11）；G6 画布随窗口尺寸自适应；移除硬编码颜色的 Grid 插件。
+- **P0 模板回滚 + 厂商方言下发**：每个模板同时输出正向与反向脚本（华为/H3C 用 `undo`，思科/锐捷/TP-Link 用 `no`），批量配置包内附 `rollback.cfg`；`DeployProfile` 按厂商选择进入/退出/保存/分屏命令；下发前先拉 running-config 计算 diff 并展示，无报错才保存，并在 `导出\设备快照\` 保留下发前/后配置快照；下发弹窗新增厂商选择、“拉取现网并对比”（只读 dry-run）与回滚脚本复制。
+- **P1 规划器**：可调业务前缀长度（默认 /24，支持 /22–/28 等）、互联链路 /30 或 /31、Loopback /32、管理 VLAN；规划校验（两两网段重叠、网关归属、地址落在自己网段、重复分配）；规划表可导出 CSV（带 BOM）与 Markdown；300 个 VLAN 多站点场景无重叠。
+- **P1 路由与冗余**：新增静态明细路由、OSPF 单区域（Area 0）、VRRP/HSRP 冗余网关（华为/H3C/锐捷 VRRP、思科 HSRP、TP-Link 显式标注不支持并跳过）；模板改为声明式能力表 `CAPABILITIES` + 纯 JS 渲染器。
+- **P1 配置 diff / 幂等**：`config-diff.js` 按缩进解析配置树，顺序无关地计算最小增量，忽略注释；支持华为/思科两套否定方言与状态切换（trunk↔access、shutdown/no shutdown）；合并后再次 diff 为空（幂等）；可导出 `remediation.cfg` / `rollback.cfg`。
+- **P1 内部模型 v2 与导入导出**：JSON 顶层带 `schemaVersion: 2`，拆分为 `devices / interfaces / links / prefixes / vlans`，兼容读取 v1；支持 YAML（netlab 风格子集）、CSV（设备表 + 链路表）、JSON 导入；导出 `.clab.yml`、Mermaid、Graphviz DOT、NetBox JSON。
+- **P2 设计 vs 现网比对**：复用主窗口已保存的 SSH 会话执行只读命令（`show/display lldp|cdp neighbors`、`ip interface brief`、`vlan`），解析 LLDP/CDP 邻居、接口地址与 VLAN，与设计拓扑比对并高亮缺失/多余/不一致项；可选本机 Batfish 环境探测（仅检测本机 Docker 与镜像，默认关闭、不联网上传）。
+- **P2 合规清理**：用自研声明式模板重写全部模板与 `analyzer.js`，删除无 LICENSE 的上游模板文件与上游引用，`THIRD_PARTY_NOTICES.md` 与 README 已更新：拓扑模块仅含 AntV G6（MIT）+ 自研代码（MIT，随本项目）。
+- **验证**：新增 `test-enhance-211.js`（22 项），`npm test` 共 19 个测试脚本全部通过；源码版与打包版真机 CDP 实测，页面异常为 0。
+
+
 
 **v2.10 迭代说明（窗口级侧栏收放 · 不透明度可见生效 · 命令简介）**：
 
@@ -130,17 +146,23 @@
   - 再次点击顶部「📖 Linux 命令查询」可收起 / 展开面板（收起态会先展开）。
 
 ### 4. 网络拓扑与交换机配置自动生成
+
 - **自定义绘制拓扑**：拖拽交换机 / 路由器 / 终端等设备安装、连线、配置接口 / VLAN / IP。
-- **自动生成配置**：根据拓扑批量生成多品牌 CLI 命令，支持 **华为（VRP）、思科（IOS）、H3C（Comware）、锐捷、TP-LINK**；覆盖 VLAN、Trunk、VLANIF、静态路由等场景。
-- **智能化增强（本项目自研，见 `src/topology/js/smart-config.js`）**：
-  - 🩺 **配置体检**：IP / VLAN 冲突检测、网关跨网段、网络号与广播地址误用、孤立设备、未选厂商等，输出评分与逐条修复建议；
-  - 🌐 **自动 IP / VLAN 规划**：按 VLAN 分配 `10.<site>.<vlan>.0/24`，网关 `.1`、设备从 `.10` 起，不覆盖已填地址，可一键回填画布；
-  - 📖 **命令逐行中文解释**：内置华为 / 思科 / H3C 规则库，生成"命令 → 说明"阅读版；
-  - 🗂 **批量导出**：把批量命令拆成每台设备独立 `.cfg` 脚本 + 合并配置包 + 清单，统一保存到 `D:\openshell\导出\配置包_<时间>\`；
-  - ⚡ **批量生成前置体检**：生成命令时自动在终端输出顶部插入体检摘要，可开关"逐行解释"。
-- **一键下发**：通过已有 SSH 会话，把配置自动下发到交换机并保存（工具菜单"下发配置到交换机"）。
-- 拓扑引擎基于开源项目 `bobhe2016/net-topo-cmd-generator-web`，G6 已本地化，离线可用。
-- ⚠️ **合规提示**：该上游仓库 README 声称 MIT，但 GitHub API `license: null` 且无 LICENSE 文件，授权状态待确认；已移除其随附的混淆加载器与第三方收款内容。详见 `src/topology/THIRD_PARTY_NOTICES.md` 与 `报告\拓扑引擎评估与升级方案.md`。
+- **自动生成配置**：根据拓扑批量生成多品牌 CLI 命令，支持 **华为（VRP）、思科（IOS）、H3C（Comware）、锐捷、TP-Link**；覆盖 VLAN、Trunk、VLANIF、静态路由、静态明细路由、OSPF 单区域（Area 0）、VRRP / HSRP 冗余网关、DHCP 中继、NAT/ACL（按厂商能力自动降级并说明）等场景。
+- **安全默认**：不生成 `community public`；SNMP 团体名未填或为弱值时输出占位符 `CHANGE_ME_RO_COMMUNITY`，管理员口令为空/弱值时输出 `CHANGE_ME_STRONG_PASSWORD`；提供安全基线功能（AAA 本地管理员、关闭 Telnet 仅保留 SSH、NTP、日志、会话超时）。
+- **正反向双脚本**：每个设备的模板同时生成正向配置与反向回滚脚本（华为 / H3C 用 `undo`，思科 / 锐捷 / TP-Link 用 `no`），配置包导出时附带 `rollback.cfg` 与逐设备行数对照。
+- **智能化增强（本项目自研，见 `src/topology/js/smart-config.js` 等）**：
+  - 配置体检：7 类扩至 20+ 条规则（结构 / 地址 / VLAN / 安全四类），IP / VLAN 冲突、网段重叠、网关归属、单上联、环路、默认凭据、弱团体名等均给出评分与修复建议；
+  - 自动 IP 规划：可按管理 / 业务 / 互联 / Loopback 角色分配，业务前缀长度可选（默认 /24）、互联 /30 或 /31、Loopback /32；规划校验网段重叠与地址归属；规划表可导出 CSV / Markdown；不覆盖已填地址，可一键回填画布；
+  - 命令逐行中文解释：内置华为 / 思科 / H3C 等规则库，生成「命令 → 说明」阅读版；
+  - 批量导出：把批量命令拆成每台设备独立 `.cfg` 脚本 + 合并配置包 + `rollback.cfg` + 清单，统一保存到 `D:/openshell/导出/配置包_<时间>/`；
+  - 批量生成前置体检：生成命令时自动在终端输出顶部插入体检摘要，可开关「逐行解释」。
+- **配置对比 / 幂等下发**：`config-diff.js` 按树形结构计算最小增量，忽略命令顺序与注释，二次下发 diff 为空；可导出 `remediation.cfg` 与 `rollback.cfg`。
+- **一键下发到设备**：通过已有 SSH 会话，按厂商方言（华为/H3C `system-view`/`return`/`save`，思科/锐捷/TP-Link `configure terminal`/`end`/`write memory`）下发；支持「拉取现网并对比」只读预览、最小增量下发、报错即中止且不保存、下发前后配置快照保存到 `导出\设备快照\`。
+- **模型 v2 与导入导出**：内部模型 JSON 带 `schemaVersion: 2`，拆分为 `devices / interfaces / links / prefixes / vlans`；支持 YAML（netlab 风格）、CSV（设备 + 链路）、JSON 导入；导出 `.clab.yml`、Mermaid、Graphviz DOT、NetBox JSON。
+- **设计 vs 现网比对**：复用已保存的 SSH 会话采集 `show/display lldp|cdp neighbors`、`ip interface brief`、`vlan` 只读输出，与设计拓扑比对并列出缺失 / 多余 / 不一致项；可选本机 Batfish 环境探测（默认关闭、仅本地检测、不联网上传）。
+- **界面**：拓扑窗口接入与主程序一致的纸白 / 石墨主题并同步切换；内联 SVG 图标、无 emoji、无外部 CDN；标题版本跟随主程序；G6 本地化可离线绘制，画布随窗口自适应。
+- **合规**：2.11 已删除上游仓库（无 LICENSE 文件）的全部模板与分析器代码，改用自研声明式模板引擎与重写的 `analyzer.js`；当前拓扑模块仅含 AntV G6（MIT）与本项目自研代码（MIT），详见 `src/topology/THIRD_PARTY_NOTICES.md`。
 
 ### 5. 会话管理与通用能力
 - 分组、搜索、右键编辑 / 复制 / 删除；顶部全中文菜单（文件 / 编辑 / 会话 / 工具 / 视图 / 帮助）。
@@ -181,13 +203,13 @@
 
 ## 安全设计
 
-- **最小权限渲染进程**：`contextIsolation: true` + `nodeIntegration: false`，渲染层无法直接访问 Node / 文件系统 / 网络；敏感操作经 `preload.js` 白名单 IPC 由主进程执行。拓扑窗口使用独立的 `topology/preload.js`，只暴露一个"写配置包"能力。
+- **最小权限渲染进程**：`contextIsolation: true` + `nodeIntegration: false`，渲染层无法直接访问 Node / 文件系统 / 网络；敏感操作经 `preload.js` 白名单 IPC 由主进程执行。拓扑窗口使用独立的 `topology/preload.js`，仅暴露白名单能力：写配置包、主题同步、读取主窗口已保存的 SSH 会话列表、复用会话执行只读设备采集、本机 Batfish 环境探测；不向渲染层暴露任意命令执行或文件系统访问。
 - **凭据加密**：密码与密钥口令使用 Electron `safeStorage`（Windows DPAPI）加密保存，**不写入会话文件**。
 - **主密码加密导出**：导出密码用 `scrypt`（N=16384）+ `AES-256-GCM`，salt 随数据走，密码错误 / 数据篡改均无法解密。
 - **主机密钥校验**：首次连接显示 SHA-256 指纹并要求人工确认，写入 `known_hosts.json`，防范中间人攻击。
 - **严格 CSP**：禁止外部脚本与远程连接，页面仅加载本地资源（G6 已本地化，无 CDN 依赖）。
 - **输入安全**：动态文本使用 `textContent` 写入，不以 `innerHTML` 拼接用户 / 远程数据；导出文件名在主进程二次校验，防路径穿越。
-- **可审计**：已移除第三方引擎内嵌的 `atob` + XOR 混淆加载器（原用于注入收款二维码），产品内无不可审计的混淆代码、无第三方收款信息。
+- **可审计**：已移除第三方引擎内嵌的 `atob` + XOR 混淆加载器（原用于注入收款二维码）与全部来源不明的上游模板、分析器代码，产品内无不可审计的混淆代码、无第三方收款信息；拓扑模块现仅含 G6（MIT）与自研代码。
 
 > 明文协议（Telnet / RLOGIN / FTP）凭据可能被网络监听，敏感场景请使用 SSH / SFTP。
 
@@ -197,7 +219,7 @@
 - 输出目录：`D:\openshell\导出`、`下载`、`报告`、`日志`（会话连接日志）、`配置`（临时 .rdp 文件）
 - 拓扑配置包：`D:\openshell\导出\配置包_<时间>\`（每台设备一个 `.cfg` + 合并包 + `清单.txt`）
 - 调研文档：`D:\openshell\报告\拓扑引擎评估与升级方案.md`
-- 免安装模式：程序目录存在 `portable.txt` 时，数据写入程序同级的 `openshell数据\`，整套目录复制到 U 盘即可换机使用（分发目录 `openshell-2.10.0-免安装`、压缩包 `openshell-2.10.0-免安装.zip`）。
+- 免安装模式：程序目录存在 `portable.txt` 时，数据写入程序同级的 `openshell数据\`，整套目录复制到 U 盘即可换机使用（分发目录 `openshell-2.11.0-免安装`、压缩包 `openshell-2.11.0-免安装.zip`）。
 - 用户配置：`%APPDATA%\openshell`（标准模式）/ 程序目录（免安装模式）
 - GitHub 仓库：`https://github.com/wowzhhlm/openshell`
 
@@ -210,11 +232,11 @@ npm install
 npm start
 ```
 
-测试（18 个套件，全部离线运行）：
+测试（19 个套件，全部离线运行）：
 
 ```bash
 npm test
-# test-format / test-telnet / test-features / test-vault / test-kex / test-import / test-smart / ... / test-enhance-27 / test-enhance-28 / test-enhance-29 / test-enhance-210
+# test-format / test-telnet / test-features / test-vault / test-kex / test-import / test-smart / ... / test-enhance-27 / test-enhance-28 / test-enhance-29 / test-enhance-210 / test-enhance-211
 ```
 
 其中 `test-kex.js` 用「服务端强制旧算法 + 对照组/实验组」验证 SSH 兼容性，`test-import.js` 覆盖 CSV / TSV、`.xts` 加密归档标记与明文 `.xts` 嗅探，`test-features.js` 覆盖会话高级参数的默认值 / 越界校验 / JSON 导入导出往返 / `.xsh` 参数解析，`test-smart.js` 覆盖智能配置引擎的 11 组纯函数。
@@ -224,7 +246,7 @@ v2.2 另做过两类端到端验证（不随 npm test 运行）：
 - **CDP 运行验证（源码版 Electron 与免安装版 exe 各跑一遍）**：在 v2.1 的 21 项基础上，新增会话参数标签页切换与协议联动、串口 / RLOGIN / RDP / 保持活动 / 日志字段的表单往返读写、参数默认值与越界回落、日志目录与免安装模式数据目录断言（29/29 通过）。
 - **本轮修订专项验证（源码版 CDP 实跑 13/13）**：命令库 247 条 / 19 分类与 tcpdump 条目完整性、中文「抓包」检索、分类下拉动态生成、Serial 协议主机/端口置灰与真实 COM 下拉（无设备时无可选项且禁用）、切回 SSH 恢复可填、RDP 可填用户名与启动错误真实回报（无假成功）、串口枚举优雅降级。`test-features.js` 另加了 32 个关键命令哨兵、字段完整性与分类一致性断言。
 
-打包免安装版（产物为 `dist\build-2100\win-unpacked\openshell.exe`，同步到 `dist\openshell-2.10.0-免安装\` 并放入 `portable.txt` 与 `使用说明.txt` 后压缩为 `openshell-2.10.0-免安装.zip`）：
+打包免安装版（产物为 `dist\build-2110\win-unpacked\openshell.exe`，同步到 `dist\openshell-2.11.0-免安装\` 并放入 `portable.txt` 与 `使用说明.txt` 后压缩为 `openshell-2.11.0-免安装.zip`）：
 
 ```bash
 npm run dist
@@ -239,8 +261,9 @@ npm run dist
 | ssh2 1.17 | SSH / SFTP | MIT |
 | node-pty 1.1 | 本地终端 ConPTY | MIT |
 | AntV G6 4.8 | 拓扑图绘制 | MIT（本地 `vendor/g6.min.js`） |
-| net-topo-cmd-generator-web | 拓扑分析与 CLI 模板 | ⚠️ 见 `src/topology/THIRD_PARTY_NOTICES.md` |
-| smart-config.js / smart-panel.js | 智能化层 | 本项目自研（MIT） |
+| 拓扑模板引擎 / 分析器 / 智能层（`src/topology/js/*`） | 拓扑分析、CLI 配置渲染、体检、规划、diff、导入导出、现网比对 | 本项目自研（MIT） |
+
+> 拓扑模块当前仅包含 AntV G6（MIT）与本项目自研代码（MIT）；早期上游无 LICENSE 仓库的模板与页面骨架已在 2.11 全部删除并自研重写，详见 `src/topology/THIRD_PARTY_NOTICES.md`。
 
 > Star 更高项目的调研结论：**不存在同时满足「纯前端可内嵌 + 中文 + 多品牌 CLI + 离线 + 许可证清晰」的替代品**；NetBox / Batfish / netmiko / drawio 等均为不同赛道或需后端。详见 `报告\拓扑引擎评估与升级方案.md`。
 

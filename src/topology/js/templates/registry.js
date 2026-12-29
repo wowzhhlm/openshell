@@ -1,7 +1,10 @@
 /* ============================================================
-   registry.js — 命令模板注册中心 + 匹配引擎
-   按 ${vendor}_${deviceClass} 存储模板函数，
-   提供 generate / generateAll 两个对外入口
+   registry.js — 命令模板注册中心 + 匹配引擎（openshell 自研）
+   ------------------------------------------------------------
+   · 按 `${vendor}_${deviceClass}` 存储正向 / 回滚两类模板函数
+   · 模板由 engine.js 的声明式渲染器注册（clean-room，无上游模板）
+   · 对外入口：generate / generateAll / generateRollback /
+               generateAllRollback / generateAllParts
    ============================================================ */
 
 const CmdTpl = (function() {
@@ -9,6 +12,7 @@ const CmdTpl = (function() {
 
   // 内部模板表: key = "vendor_deviceClass" (例: "huawei_router")
   const _templates = {};
+  const _rbTemplates = {};
 
   /** 净化配置里所有用户可控字符串：移除控制字符，防止 name/peerName/desc/ip 等
    *  字段里的 \r\n 变成新的设备命令行（配置注入）。只处理字符串值，不动模板自身
@@ -36,7 +40,7 @@ const CmdTpl = (function() {
     return out;
   }
 
-  /** 注册模板
+  /** 注册正向模板
    *  @param {string}   vendor      — 厂商标识 (huawei / h3c / cisco / …)
    *  @param {string}   deviceClass — 设备类别 (router / switch / endpoint)
    *  @param {function} fn          — 模板函数, 接收标准配置对象, 返回命令字符串
@@ -46,50 +50,47 @@ const CmdTpl = (function() {
     _templates[key] = fn;
   }
 
-  /** 查找模板 (先精确匹配, 再回退同类任意厂商, 最后回退通用模板)
-   *  @returns {function|null}
-   */
-  function _lookup(vendor, deviceClass) {
-    // 1. 精确匹配
-    const exactKey = vendor + '_' + deviceClass;
-    if (_templates[exactKey]) return _templates[exactKey];
+  /** 注册反向回滚模板（华为/H3C undo，思科/锐捷/TP-Link no） */
+  function registerRollback(vendor, deviceClass, fn) {
+    const key = vendor + '_' + deviceClass;
+    _rbTemplates[key] = fn;
+  }
 
-    // 2. 同类任意厂商 (取第一个注册的)
-    const fallbackKey = Object.keys(_templates).find(function(k) {
+  /** 查找模板 (先精确匹配, 再回退同类任意厂商, 最后回退通用模板) */
+  function _lookupIn(table, vendor, deviceClass) {
+    const exactKey = vendor + '_' + deviceClass;
+    if (table[exactKey]) return table[exactKey];
+    const fallbackKey = Object.keys(table).find(function(k) {
       return k.endsWith('_' + deviceClass);
     });
-    if (fallbackKey) return _templates[fallbackKey];
-
-    // 3. 通用回退
-    if (_templates['_default']) return _templates['_default'];
-
+    if (fallbackKey) return table[fallbackKey];
+    if (table['_default']) return table['_default'];
     return null;
   }
 
-  /** 生成单设备命令
-   *  @param {string} vendor      — 厂商标识
-   *  @param {string} deviceClass — 设备类别
-   *  @param {object} config      — buildDeviceConfig() 返回的标准配置对象
-   *  @returns {string} 命令文本
-   */
+  function _lookup(vendor, deviceClass) {
+    return _lookupIn(_templates, vendor, deviceClass);
+  }
+
+  function _lookupRollback(vendor, deviceClass) {
+    return _lookupIn(_rbTemplates, vendor, deviceClass);
+  }
+
+  /** 生成单设备正向命令 */
   function generate(vendor, deviceClass, config) {
     if (!vendor) {
       return '# 错误: 未选择厂商，请在右侧面板中选择设备厂商后再生成命令。\n';
     }
-
-    // 终端/监控设备无需 CLI 命令
     if (vendor === 'endpoint' || deviceClass === 'endpoint') {
-      return '# [跳过] ' + (config.name || '终端设备') + ' — 终端/监控设备无需生成 CLI 命令。\n';
+      return '# [跳过] ' + ((config && config.name) || '终端设备') + ' — 终端/监控设备无需生成 CLI 命令。\n';
     }
-
     const fn = _lookup(vendor, deviceClass);
     if (!fn) {
       return '# 错误: 未找到匹配的命令模板\n' +
         '# 厂商: ' + vendor + ' | 设备类别: ' + deviceClass + '\n' +
         '# 已注册模板: ' + (Object.keys(_templates).join(', ') || '无') + '\n' +
-        '# 请确认对应模板文件已加载。\n';
+        '# 请确认 engine.js 已加载。\n';
     }
-
     try {
       return fn(sanitizeConfig(config));
     } catch (err) {
@@ -97,73 +98,103 @@ const CmdTpl = (function() {
     }
   }
 
-  /** 批量生成 — 遍历图中所有节点, 逐个调用模板
-   *  @param {object} diagram — GoJS Diagram 实例
-   *  @returns {string} 所有设备的命令拼接
-   */
-  function generateAll(g) {
-    if (!g || g.getNodes().length === 0) {
-      return '# 画布中没有设备，请先拖入设备并连线。\n';
+  /** 生成单设备反向回滚命令 */
+  function generateRollback(vendor, deviceClass, config) {
+    if (!vendor) {
+      return '# 错误: 未选择厂商，无法生成回滚命令。\n';
     }
+    if (vendor === 'endpoint' || deviceClass === 'endpoint') {
+      return '# [跳过] ' + ((config && config.name) || '终端设备') + ' — 终端/监控设备无需回滚。\n';
+    }
+    const fn = _lookupRollback(vendor, deviceClass);
+    if (!fn) {
+      return '# 错误: 未找到匹配的回滚模板\n# 厂商: ' + vendor + ' | 设备类别: ' + deviceClass + '\n';
+    }
+    try {
+      return fn(sanitizeConfig(config));
+    } catch (err) {
+      return '# 错误: 回滚模板执行异常\n# ' + err.message + '\n';
+    }
+  }
 
-    // 使用拓扑分析引擎
-    var analysis = analyzeTopology(g);
-    var parts = [];
-    var now = new Date().toLocaleString('zh-CN');
-    var totalDevices = analysis.devices.length;
-    var totalEdges = (g.getEdges && g.getEdges().length) || 0;
+  /** 收集图中所有可生成配置的设备及其最终 config（含 localStorage VLAN 覆盖） */
+  function _collectEntries(g) {
+    const analysis = analyzeTopology(g);
+    const entries = [];
+    analysis.devices.forEach(function(dev) {
+      const vendor = dev.vendor || '';
+      const dClass = DeviceClassMap[dev.type] || 'endpoint';
+      if (vendor === 'endpoint' || dClass === 'endpoint') return;
+
+      const config = sanitizeConfig(buildEnhancedConfig(dev));
+
+      // 强制注入 customVlans: localStorage (用 dev.id) > 模型数据
+      let savedVlans = null;
+      try { if (dev.id) { var raw = localStorage.getItem('vlan_' + dev.id); if (raw) savedVlans = JSON.parse(raw); } } catch (e) {}
+      if (!savedVlans || savedVlans.length === 0) savedVlans = config.customVlans;
+      if (!savedVlans || savedVlans.length === 0) savedVlans = window.__savedCustomVlans;
+      if (savedVlans && savedVlans.length > 0) config.customVlans = savedVlans;
+      const nodeItem = g.findById(dev.id);
+      if (nodeItem) {
+        const nodeData = nodeItem.getModel().data || {};
+        if (nodeData.switchLayer) config.switchLayer = nodeData.switchLayer;
+      }
+      entries.push({ dev: dev, vendor: vendor, dClass: dClass, config: config });
+    });
+    return { analysis: analysis, entries: entries };
+  }
+
+  function _deviceBanner(entry) {
+    const dev = entry.dev, config = entry.config, vendor = entry.vendor;
+    const out = [];
+    out.push('');
+    out.push('! ══════════════════════════════════════');
+    out.push('!  ' + (config.name || dev.id));
+    out.push('!  类型: ' + (DeviceTypeDefs[config.type] ? DeviceTypeDefs[config.type].label : config.type) +
+      ' | 厂商: ' + (vendor || '未选') +
+      ' | IP: ' + (config.ip || '未填') +
+      ' | VLAN: ' + (config.vlan || '未填'));
+    if (config.isCore)  out.push('!  角色: 核心交换机');
+    if (config.isRoot)  out.push('!  位置: 直连路由器');
+    if (config.uplinks && config.uplinks.length > 0)
+      out.push('!  上行: ' + config.uplinks.length + ' 条 trunk (→' + config.uplinks.map(function(l){return l.peerName;}).join(', ') + ')');
+    if (config.downlinks && config.downlinks.length > 0)
+      out.push('!  下行: ' + config.downlinks.length + ' 条 trunk (→' + config.downlinks.map(function(l){return l.peerName;}).join(', ') + ')');
+    if (config.endpoints && config.endpoints.length > 0)
+      out.push('!  接入终端: ' + config.endpoints.length + ' 台 (' + config.endpoints.map(function(l){return l.peerName;}).join(', ') + ')');
+    out.push('! ══════════════════════════════════════');
+    out.push('');
+    return out;
+  }
+
+  function _emptyGraphMsg() {
+    return '# 画布中没有设备，请先拖入设备并连线。\n';
+  }
+
+  /** 批量生成正向命令 */
+  function generateAll(g) {
+    if (!g || g.getNodes().length === 0) return _emptyGraphMsg();
+
+    const pack = _collectEntries(g);
+    const analysis = pack.analysis;
+    const entries = pack.entries;
+    const parts = [];
+    const now = new Date().toLocaleString('zh-CN');
+    const totalEdges = (g.getEdges && g.getEdges().length) || 0;
 
     parts.push('! ============================================================');
     parts.push('!  批量配置命令 — 生成时间: ' + now);
-    parts.push('!  设备总数: ' + totalDevices + ' | 连线总数: ' + totalEdges);
+    parts.push('!  设备总数: ' + analysis.devices.length + ' | 连线总数: ' + totalEdges);
     parts.push('!  分析引擎: 已分类 uplink / downlink / endpoint / peer');
     parts.push('! ============================================================');
     parts.push('');
 
-    analysis.devices.forEach(function(dev) {
-      var vendor = dev.vendor || '';
-      var dClass = DeviceClassMap[dev.type] || 'endpoint';
-
-      // 终端/监控设备跳过
-      if (vendor === 'endpoint' || dClass === 'endpoint') return;
-
-      var config = sanitizeConfig(buildEnhancedConfig(dev));
-
-      // 强制注入 customVlans: localStorage (用 dev.id) > 模型数据
-      var savedVlans = null;
-      try { if (dev.id) { var raw = localStorage.getItem('vlan_' + dev.id); if (raw) savedVlans = JSON.parse(raw); } } catch(e) {}
-      if (!savedVlans || savedVlans.length === 0) savedVlans = config.customVlans;
-      if (!savedVlans || savedVlans.length === 0) savedVlans = window.__savedCustomVlans;
-      if (savedVlans && savedVlans.length > 0) config.customVlans = savedVlans;
-      var nodeItem = g.findById(dev.id);
-      if (nodeItem) {
-        var nodeData = nodeItem.getModel().data || {};
-        if (nodeData.switchLayer) config.switchLayer = nodeData.switchLayer;
-      }
-
-      // 设备分隔标题
-      parts.push('');
-      parts.push('! ══════════════════════════════════════');
-      parts.push('!  ' + (config.name || dev.id));
-      parts.push('!  类型: ' + (DeviceTypeDefs[config.type] ? DeviceTypeDefs[config.type].label : config.type) +
-        ' | 厂商: ' + (vendor || '未选') +
-        ' | IP: ' + (config.ip || '未填') +
-        ' | VLAN: ' + (config.vlan || '未填'));
-      if (config.isCore)  parts.push('!  角色: 核心交换机');
-      if (config.isRoot)  parts.push('!  位置: 直连路由器');
-      if (config.uplinks && config.uplinks.length > 0)
-        parts.push('!  上行: ' + config.uplinks.length + ' 条 trunk (→' + config.uplinks.map(function(l){return l.peerName;}).join(', ') + ')');
-      if (config.downlinks && config.downlinks.length > 0)
-        parts.push('!  下行: ' + config.downlinks.length + ' 条 trunk (→' + config.downlinks.map(function(l){return l.peerName;}).join(', ') + ')');
-      if (config.endpoints && config.endpoints.length > 0)
-        parts.push('!  接入终端: ' + config.endpoints.length + ' 台 (' + config.endpoints.map(function(l){return l.peerName;}).join(', ') + ')');
-      parts.push('! ══════════════════════════════════════');
-      parts.push('');
-
-      if (!vendor) {
+    entries.forEach(function(entry) {
+      _deviceBanner(entry).forEach(function(l) { parts.push(l); });
+      if (!entry.vendor) {
         parts.push('# [跳过] 未选择厂商，无法生成命令。');
       } else {
-        parts.push(generate(vendor, dClass, config));
+        parts.push(generate(entry.vendor, entry.dClass, entry.config));
       }
     });
 
@@ -175,17 +206,78 @@ const CmdTpl = (function() {
     return parts.join('\n');
   }
 
+  /** 批量生成反向回滚命令（与 generateAll 同结构，可单独保存为 rollback.cfg） */
+  function generateAllRollback(g) {
+    if (!g || g.getNodes().length === 0) return _emptyGraphMsg();
+
+    const pack = _collectEntries(g);
+    const analysis = pack.analysis;
+    const entries = pack.entries;
+    const parts = [];
+    const now = new Date().toLocaleString('zh-CN');
+    const totalEdges = (g.getEdges && g.getEdges().length) || 0;
+
+    parts.push('! ============================================================');
+    parts.push('!  批量回滚命令 — 生成时间: ' + now);
+    parts.push('!  设备总数: ' + analysis.devices.length + ' | 连线总数: ' + totalEdges);
+    parts.push('!  华为/H3C 使用 undo；思科/锐捷/TP-Link 使用 no');
+    parts.push('! ============================================================');
+    parts.push('');
+
+    entries.forEach(function(entry) {
+      _deviceBanner(entry).forEach(function(l) { parts.push(l); });
+      if (!entry.vendor) {
+        parts.push('# [跳过] 未选择厂商，无法生成回滚命令。');
+      } else {
+        parts.push(generateRollback(entry.vendor, entry.dClass, entry.config));
+      }
+    });
+
+    parts.push('');
+    parts.push('! ============================================================');
+    parts.push('!  批量回滚命令结束');
+    parts.push('! ============================================================');
+
+    return parts.join('\n');
+  }
+
+  /** 返回逐设备的正向 + 回滚脚本，供导出 rollback.cfg / remediation.cfg 使用 */
+  function generateAllParts(g) {
+    if (!g || g.getNodes().length === 0) return [];
+    const pack = _collectEntries(g);
+    return pack.entries.map(function(entry) {
+      return {
+        id: entry.dev.id,
+        name: entry.config.name || entry.dev.id,
+        vendor: entry.vendor,
+        deviceClass: entry.dClass,
+        forward: entry.vendor ? generate(entry.vendor, entry.dClass, entry.config) : '',
+        rollback: entry.vendor ? generateRollback(entry.vendor, entry.dClass, entry.config) : ''
+      };
+    });
+  }
+
   /** 获取已注册模板列表 (调试用) */
   function listTemplates() {
     return Object.keys(_templates).slice();
   }
 
+  function listRollbackTemplates() {
+    return Object.keys(_rbTemplates).slice();
+  }
+
   // 公开 API
   return {
-    register:      register,
-    generate:      generate,
-    generateAll:   generateAll,
-    listTemplates: listTemplates,
-    _lookup:       _lookup,
+    register:               register,
+    registerRollback:       registerRollback,
+    generate:               generate,
+    generateRollback:       generateRollback,
+    generateAll:            generateAll,
+    generateAllRollback:    generateAllRollback,
+    generateAllParts:       generateAllParts,
+    listTemplates:          listTemplates,
+    listRollbackTemplates:  listRollbackTemplates,
+    _lookup:                _lookup,
+    _lookupRollback:        _lookupRollback,
   };
 })();

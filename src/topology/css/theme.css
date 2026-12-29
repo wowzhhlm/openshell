@@ -1,0 +1,342 @@
+/* ============================================================
+   theme.css — openshell 拓扑窗口主题（纸白 / 石墨）
+   与主程序 2.7+ 的 tokens 对齐：单一强调色、1px 细线分层、无渐变。
+   通过 body[data-theme="light" | "dark"] 切换。
+   ============================================================ */
+
+:root {
+  color-scheme: light;
+  --bg-body:        #f6f7f9;
+  --bg-header:      #ffffff;
+  --bg-sidebar:     #ffffff;
+  --bg-canvas:      #f3f4f6;
+  --bg-input:       #ffffff;
+  --bg-input-focus: #ffffff;
+  --bg-section:     #f6f7f9;
+  --bg-hover:       #eef1f5;
+
+  --text-primary:   #1f2328;
+  --text-secondary: #3d444d;
+  --text-muted:     #57606a;
+  --text-inverse:   #1f2328;
+
+  --border-light:   #e3e6ea;
+  --border-medium:  #c2c9d1;
+
+  --accent:         #2563eb;
+  --accent-light:   #ebf2ff;
+  --accent-soft:    #ebf2ff;
+  --success:        #1a7f37;
+  --warning:        #9a6700;
+  --danger:         #b42318;
+
+  --btn-bg:         #2563eb;
+  --btn-hover:      #1d4ed8;
+  --btn-fg:         #ffffff;
+
+  --term-bg:        #ffffff;
+  --term-head:      #f6f7f9;
+  --term-fg:        #1f2328;
+  --term-border:    #e3e6ea;
+  --term-comment:   #57606a;
+  --term-cmd:       #1a7f37;
+  --term-btn:       #ffffff;
+  --term-btn-hover: #eef1f5;
+
+  --overlay-bg:     rgba(15, 23, 42, .45);
+  --grid-line:      rgba(15, 23, 42, .07);
+  --node-label:     #1f2328;
+  --node-sub:       #57606a;
+
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, .06);
+  --shadow-md: 0 2px 8px rgba(15, 23, 42, .08);
+  --shadow-lg: 0 10px 24px rgba(15, 23, 42, .12);
+}
+
+body[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-body:        #16181b;
+  --bg-header:      #202327;
+  --bg-sidebar:     #202327;
+  --bg-canvas:      #16181b;
+  --bg-input:       #1a1c20;
+  --bg-input-focus: #1a1c20;
+  --bg-section:     #1a1c20;
+  --bg-hover:       rgba(255, 255, 255, .06);
+
+  --text-primary:   #e6e8eb;
+  --text-secondary: #b3bac4;
+  --text-muted:     #9ba1aa;
+  --text-inverse:   #e6e8eb;
+
+  --border-light:   #2e3238;
+  --border-medium:  #3f454d;
+
+  --accent:         #5aa2ff;
+  --accent-light:   rgba(90, 162, 255, .16);
+  --accent-soft:    rgba(90, 162, 255, .16);
+  --success:        #7ee787;
+  --warning:        #d29922;
+  --danger:         #ff7b72;
+
+  --btn-bg:         #2f6fed;
+  --btn-hover:      #3d7bf5;
+  --btn-fg:         #ffffff;
+
+  --term-bg:        #121417;
+  --term-head:      #1a1c20;
+  --term-fg:        #e6e8eb;
+  --term-border:    #2e3238;
+  --term-comment:   #8b949e;
+  --term-cmd:       #7ee787;
+  --term-btn:       #202327;
+  --term-btn-hover: #2e3238;
+
+  --overlay-bg:     rgba(0, 0, 0, .6);
+  --grid-line:      rgba(255, 255, 255, .06);
+  --node-label:     #e6e8eb;
+  --node-sub:       #9ba1aa;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .4);
+  --shadow-md: 0 4px 14px rgba(0, 0, 0, .45);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, .5);
+}
+
+/* ---------- 内联 SVG 图标 ---------- */
+.ico {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: -2px;
+}
+.ico-lg { width: 28px; height: 28px; stroke-width: 1.25; color: var(--text-muted); }
+
+/* ---------- 顶栏：去掉渐变，纸白/石墨通栏 ---------- */
+body, html { background: var(--bg-body); }
+#toolbar {
+  background: var(--bg-header);
+  border-bottom: 1px solid var(--border-light);
+  box-shadow: none;
+}
+#toolbar .logo {
+  color: var(--text-primary);
+  font-weight: 600;
+  gap: 8px;
+}
+#toolbar .logo .icon {
+  width: 24px;
+  height: 24px;
+  background: var(--accent-light);
+  color: var(--accent);
+  border: 1px solid var(--border-light);
+  border-radius: 5px;
+}
+#toolbar .toolbar-sep { background: var(--border-light); }
+#toolbar button {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-primary);
+  gap: 5px;
+}
+#toolbar button:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-light);
+  color: var(--text-primary);
+}
+#toolbar button.btn-primary {
+  background: var(--btn-bg);
+  border-color: var(--btn-bg);
+  color: var(--btn-fg);
+}
+#toolbar button.btn-primary:hover {
+  background: var(--btn-hover);
+  border-color: var(--btn-hover);
+}
+#toolbar button:focus-visible,
+#toolbar button:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* ---------- 侧栏 / 面板 ---------- */
+#left-panel, #right-panel {
+  background: var(--bg-sidebar);
+  box-shadow: none;
+}
+#left-panel { border-right: 1px solid var(--border-light); }
+#right-panel { border-left: 1px solid var(--border-light); }
+#left-panel .panel-header { background: var(--bg-sidebar); border-bottom: 1px solid var(--border-light); }
+#left-panel .panel-header .dot { background: var(--accent); }
+.category-header { background: transparent; }
+.cat-icon { display: inline-flex; align-items: center; color: var(--text-muted); }
+.palette-item { background: var(--bg-sidebar); border-color: var(--border-light); }
+.palette-item:hover {
+  background: var(--accent-light);
+  box-shadow: none;
+  transform: none;
+}
+.palette-item span { color: var(--text-secondary); }
+.g6-minimap { background: var(--bg-sidebar); border-color: var(--border-light); box-shadow: var(--shadow-sm); }
+#center-panel, #diagram-container { background: var(--bg-canvas); }
+
+/* ---------- 表单 ---------- */
+.form-section { border-bottom: 1px solid var(--border-light); }
+.form-group input, .form-group select, .form-group textarea {
+  background: var(--bg-input);
+  color: var(--text-primary);
+  border-color: var(--border-medium);
+}
+.form-group input:focus, .form-group select:focus, .form-group textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-light);
+  background: var(--bg-input-focus);
+}
+.form-group input::placeholder, .form-group textarea::placeholder { color: var(--text-muted); }
+.form-group input:read-only, .form-group textarea:read-only {
+  background: var(--bg-section);
+  color: var(--text-secondary);
+}
+.form-group select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M6 8L1 3h10z' fill='%2357606a'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+}
+body[data-theme="dark"] .form-group select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M6 8L1 3h10z' fill='%239ba1aa'/%3E%3C/svg%3E");
+}
+
+.btn-generate { background: var(--btn-bg); color: var(--btn-fg); }
+.btn-generate:hover { background: var(--btn-hover); }
+.btn-generate:active { background: var(--btn-hover); }
+.btn-inline { background: var(--bg-input); color: var(--accent); border-color: var(--border-medium); }
+.btn-inline:hover { background: var(--accent-light); border-color: var(--accent); }
+.btn-small {
+  background: var(--accent-light);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.btn-small:hover { background: var(--accent); color: #fff; }
+
+/* VLAN 区段：去掉渐变 */
+#vlan-section {
+  background: var(--bg-section);
+  border: 1px solid var(--border-light);
+}
+#vlan-section .btn-inline {
+  background: var(--btn-bg);
+  color: var(--btn-fg);
+  border-color: var(--btn-bg);
+}
+#vlan-section .btn-inline:hover { background: var(--btn-hover); }
+.vlan-alert {
+  background: color-mix(in srgb, var(--danger) 8%, var(--bg-sidebar));
+  border-color: color-mix(in srgb, var(--danger) 35%, var(--border-light));
+  color: var(--danger);
+}
+.vlan-table input {
+  background: var(--bg-input);
+  color: var(--text-primary);
+  border-color: var(--border-medium);
+}
+.vlan-table input:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-light); }
+.vlan-table .del-row-btn:hover { background: color-mix(in srgb, var(--danger) 15%, transparent); }
+.props-row input, .props-row select {
+  background: var(--bg-input);
+  color: var(--text-primary);
+}
+
+/* ---------- 弹窗 ---------- */
+.modal-overlay { background: var(--overlay-bg); }
+.modal-box {
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-light);
+  box-shadow: var(--shadow-lg);
+}
+.modal-header {
+  background: var(--bg-section);
+  color: var(--text-primary);
+  border-bottom: 1px solid var(--border-light);
+}
+.modal-footer {
+  background: var(--bg-section);
+  border-top: 1px solid var(--border-light);
+}
+.modal-footer button {
+  background: var(--bg-sidebar);
+  color: var(--text-primary);
+  border-color: var(--border-medium);
+}
+.modal-footer button:hover { background: var(--bg-hover); }
+.modal-footer button.btn-primary {
+  background: var(--btn-bg);
+  color: var(--btn-fg);
+  border-color: var(--btn-bg);
+}
+.modal-footer button.btn-primary:hover { background: var(--btn-hover); }
+.context-menu, .dropdown-menu {
+  background: var(--bg-sidebar);
+  border-color: var(--border-light);
+  box-shadow: var(--shadow-lg);
+}
+.ctx-item:hover, .preset-item:hover { background: var(--accent-light); color: var(--accent); }
+.no-selection .icon { font-size: 0; margin-bottom: 10px; }
+.no-selection .icon svg { width: 32px; height: 32px; stroke-width: 1.25; }
+
+/* ---------- 状态栏 ---------- */
+#statusbar {
+  background: var(--bg-sidebar);
+  color: var(--text-muted);
+  border-top: 1px solid var(--border-light);
+  height: 24px;
+}
+#stat-hint { color: var(--text-muted) !important; }
+
+/* ---------- 终端弹窗（跟随主题：纸白 → 白底，石墨 → 深底） ---------- */
+.terminal-overlay { background: var(--overlay-bg); }
+.terminal-box {
+  background: var(--term-bg);
+  border: 1px solid var(--term-border);
+  box-shadow: var(--shadow-lg);
+}
+.terminal-header {
+  background: var(--term-head);
+  border-bottom: 1px solid var(--term-border);
+}
+.terminal-title { color: var(--term-fg); }
+.terminal-actions button {
+  background: var(--term-btn);
+  border-color: var(--term-border);
+  color: var(--term-fg);
+}
+.terminal-actions button:hover {
+  background: var(--term-btn-hover);
+  border-color: var(--accent);
+  color: var(--term-fg);
+}
+.terminal-body {
+  background: var(--term-bg);
+  color: var(--term-fg);
+}
+.terminal-body .t-comment { color: var(--term-comment); }
+.terminal-body .t-cmd { color: var(--term-cmd); }
+
+/* ---------- 滚动条 ---------- */
+::-webkit-scrollbar-thumb { background: var(--border-medium); }
+::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+
+/* ---------- 组件细节 ---------- */
+.btn-generate {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+#toolbar button.btn-primary .ico { color: var(--btn-fg); }
+.props-divider { height: 1px; background: var(--border-light); margin: 2px 0; }
+.form-section-title .btn-inline .ico { width: 12px; height: 12px; }
+.ctx-item, .preset-item { display: flex; align-items: center; gap: 7px; }
+.ctx-item .ico { width: 13px; height: 13px; color: var(--text-muted); }
+.donate-text { color: var(--text-muted); }
+.vlan-alert b { color: inherit; }

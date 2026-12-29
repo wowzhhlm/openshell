@@ -24,6 +24,18 @@ const UIRefs = {
   inputVLAN:        null,
   inputPorts:       null,
 
+  // 路由标识 / 安全基线字段
+  inputLoopback:      null,
+  inputRouterId:      null,
+  inputDhcpRelay:     null,
+  inputSnmpCommunity: null,
+  inputAdminUser:     null,
+  inputAdminPassword: null,
+  inputNtpServer:     null,
+  inputLogHost:       null,
+  opsSection:         null,
+  secSection:         null,
+
   // 功能勾选框
   featureSection:   null,
   featureBoxes:     {},
@@ -64,6 +76,16 @@ function initUIController() {
   UIRefs.inputMask        = document.getElementById('cfg-mask');
   UIRefs.inputVLAN        = document.getElementById('cfg-vlan');
   UIRefs.inputPorts       = document.getElementById('cfg-ports');
+  UIRefs.inputLoopback      = document.getElementById('cfg-loopback');
+  UIRefs.inputRouterId      = document.getElementById('cfg-router-id');
+  UIRefs.inputDhcpRelay     = document.getElementById('cfg-dhcp-relay');
+  UIRefs.inputSnmpCommunity = document.getElementById('cfg-snmp-community');
+  UIRefs.inputAdminUser     = document.getElementById('cfg-admin-user');
+  UIRefs.inputAdminPassword = document.getElementById('cfg-admin-password');
+  UIRefs.inputNtpServer     = document.getElementById('cfg-ntp-server');
+  UIRefs.inputLogHost       = document.getElementById('cfg-log-host');
+  UIRefs.opsSection         = document.getElementById('ops-section');
+  UIRefs.secSection         = document.getElementById('sec-section');
   UIRefs.btnGenerate      = document.getElementById('btn-generate');
   UIRefs.btnBatchGenerate = document.getElementById('btn-batch-generate');
   UIRefs.textareaCommand  = document.getElementById('cmd-output');
@@ -134,6 +156,21 @@ function bindFormEvents() {
     UIRefs.inputPorts.addEventListener('input',
       handler('ports', function() { return parseInt(UIRefs.inputPorts.value, 10) || 0; }));
   }
+  // 路由标识 / 安全基线字段（文本输入 → 节点数据同名字段）
+  [
+    ['inputLoopback', 'loopback'],
+    ['inputRouterId', 'routerId'],
+    ['inputDhcpRelay', 'dhcpRelayServer'],
+    ['inputSnmpCommunity', 'snmpCommunity'],
+    ['inputAdminUser', 'adminUser'],
+    ['inputAdminPassword', 'adminPassword'],
+    ['inputNtpServer', 'ntpServer'],
+    ['inputLogHost', 'logHost']
+  ].forEach(function(pair) {
+    var el = UIRefs[pair[0]];
+    if (el) el.addEventListener('input', handler(pair[1], function() { return el.value.trim(); }));
+  });
+
   Object.keys(UIRefs.featureBoxes).forEach(function(slug) {
     UIRefs.featureBoxes[slug].addEventListener('change',
       handler('feature_' + slug, function() { return UIRefs.featureBoxes[slug].checked; }));
@@ -210,6 +247,14 @@ function populateForm(nodeData) {
   if (UIRefs.inputMask)    UIRefs.inputMask.value      = nodeData.mask || '255.255.255.0';
   if (UIRefs.inputVLAN)    UIRefs.inputVLAN.value      = nodeData.vlan || '';
   if (UIRefs.inputPorts)   UIRefs.inputPorts.value     = nodeData.ports || 0;
+  if (UIRefs.inputLoopback)      UIRefs.inputLoopback.value      = nodeData.loopback || '';
+  if (UIRefs.inputRouterId)      UIRefs.inputRouterId.value      = nodeData.routerId || '';
+  if (UIRefs.inputDhcpRelay)     UIRefs.inputDhcpRelay.value     = nodeData.dhcpRelayServer || '';
+  if (UIRefs.inputSnmpCommunity) UIRefs.inputSnmpCommunity.value = nodeData.snmpCommunity || '';
+  if (UIRefs.inputAdminUser)     UIRefs.inputAdminUser.value     = nodeData.adminUser || '';
+  if (UIRefs.inputAdminPassword) UIRefs.inputAdminPassword.value = nodeData.adminPassword || '';
+  if (UIRefs.inputNtpServer)     UIRefs.inputNtpServer.value     = nodeData.ntpServer || '';
+  if (UIRefs.inputLogHost)       UIRefs.inputLogHost.value       = nodeData.logHost || '';
 
   Object.keys(UIRefs.featureBoxes).forEach(function(slug) {
     UIRefs.featureBoxes[slug].checked = !!nodeData['feature_' + slug];
@@ -218,7 +263,10 @@ function populateForm(nodeData) {
   // 功能选项区段 (仅路由器 / L3 交换机)
   var isL3Device = (nodeData.type === 'router') || (isSw && (nodeData.switchLayer || DefaultSwitchLayer[nodeData.type]) === 'l3');
   var isL2Switch = isSw && (nodeData.switchLayer || DefaultSwitchLayer[nodeData.type]) === 'l2';
-  if (UIRefs.featureSection) UIRefs.featureSection.style.display = isL3Device ? '' : 'none';
+  var isNetDevice = (nodeData.type === 'router') || isSw;
+  if (UIRefs.featureSection) UIRefs.featureSection.style.display = isNetDevice ? '' : 'none';
+  if (UIRefs.opsSection) UIRefs.opsSection.style.display = isL3Device ? '' : 'none';
+  if (UIRefs.secSection) UIRefs.secSection.style.display = isNetDevice ? '' : 'none';
   // VLAN 区段 (CSS class 控制显隐)
   if (UIRefs.vlanSection) {
     if (isSw) {
@@ -230,8 +278,8 @@ function populateForm(nodeData) {
       if (titleEl) {
         var btnHtml = UIRefs.btnVlanModal ? UIRefs.btnVlanModal.outerHTML : '';
         titleEl.innerHTML = isL2Switch
-          ? '⚙ VLAN 配置 <span style="color:#DC2626;font-weight:400;font-size:11px;margin-left:6px;">(自动反推)</span>'
-          : '⚙ VLAN 配置 ' + (isL3Device ? btnHtml : '');
+          ? '<span>VLAN 配置</span> <span style="color:var(--danger);font-weight:400;font-size:11px;margin-left:6px;">(自动反推)</span>'
+          : '<span>VLAN 配置</span> ' + (isL3Device ? btnHtml : '');
         // 重新绑定按钮引用 (innerHTML 会重建 DOM)
         if (isL3Device) {
           UIRefs.btnVlanModal = document.getElementById('btn-vlan-modal');
@@ -242,7 +290,7 @@ function populateForm(nodeData) {
       if (isL3Device && (!nodeData.customVlans || nodeData.customVlans.length === 0)) {
         if (UIRefs.vlanAlert) {
           UIRefs.vlanAlert.style.display = '';
-          UIRefs.vlanAlert.innerHTML = '⚠ 尚未配置业务 VLAN，请点击 <b>"📋 批量编辑 VLAN"</b> 添加 VLANIF 网关接口';
+          UIRefs.vlanAlert.textContent = '尚未配置业务 VLAN，请点击「批量编辑 VLAN」添加 VLANIF 网关接口';
         }
       } else {
         if (UIRefs.vlanAlert) UIRefs.vlanAlert.style.display = 'none';
@@ -391,11 +439,11 @@ function toolbarToggleMode() {
   if (_currentMode === 'design') {
     _currentMode = 'readonly';
     setGraphMode(graph, 'readonly');
-    if (UIRefs.modeLabel) UIRefs.modeLabel.textContent = '🔒 只读模式';
+    if (UIRefs.modeLabel) UIRefs.modeLabel.textContent = '只读模式';
   } else {
     _currentMode = 'design';
     setGraphMode(graph, 'design');
-    if (UIRefs.modeLabel) UIRefs.modeLabel.textContent = '✏️ 设计模式';
+    if (UIRefs.modeLabel) UIRefs.modeLabel.textContent = '设计模式';
   }
 }
 
@@ -432,8 +480,8 @@ function bindTerminalModal() {
     var body = document.getElementById('terminal-body');
     if (!body) return;
     navigator.clipboard.writeText(body.textContent || '').then(function() {
-      copyBtn.textContent = '✅ 已复制';
-      setTimeout(function() { copyBtn.textContent = '📋 复制'; }, 1500);
+      copyBtn.textContent = '已复制';
+      setTimeout(function() { copyBtn.textContent = '复制'; }, 1500);
     }).catch(function() {
       alert('复制失败，请手动选择文本后 Ctrl+C 复制。');
     });
@@ -544,7 +592,7 @@ function addVlanRow(data) {
     '<td class="desc-col"><input type="text" placeholder="Office" value="' + escapeHtml(d.desc) + '"></td>' +
     '<td class="ip-col"><input type="text" placeholder="192.168.10.1" value="' + escapeHtml(d.ip) + '"></td>' +
     '<td class="mask-col"><input type="text" placeholder="255.255.255.0" value="' + escapeHtml(d.mask || '255.255.255.0') + '"></td>' +
-    '<td class="act-col"><button type="button" class="del-row-btn" data-act="del-vlan-row" title="删除此行">✕</button></td>';
+    '<td class="act-col"><button type="button" class="del-row-btn" data-act="del-vlan-row" title="删除此行">×</button></td>';
   tbody.appendChild(tr);
 }
 
@@ -598,7 +646,7 @@ function saveVlans() {
 function renderVlanSummary(vlans) {
   if (!UIRefs.vlanSummary) return;
   if (!vlans || vlans.length === 0) {
-    UIRefs.vlanSummary.innerHTML = '<span style="color:var(--text-muted);">未定义 VLAN — 点击"📋 批量编辑 VLAN"添加业务 VLANIF</span>';
+    UIRefs.vlanSummary.innerHTML = '<span style="color:var(--text-muted);">未定义 VLAN — 点击「批量编辑 VLAN」添加业务 VLANIF</span>';
     return;
   }
   var html = '<div style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">' + vlans.length + ' 个 VLAN · 点击上方按钮编辑</div>';
@@ -629,18 +677,18 @@ function renderL2DerivedVlanSummary(nodeData, g) {
 
   var html = '';
   if (allIds.length === 0) {
-    html += '<div style="color:var(--warning);font-size:11px;margin-bottom:6px;">⚠ 未检测到接入设备 VLAN，请先给 PC/摄像头等终端设置 VLAN ID。</div>';
+    html += '<div style="color:var(--warning);font-size:11px;margin-bottom:6px;">未检测到接入设备 VLAN，请先给 PC/摄像头等终端设置 VLAN ID。</div>';
   } else {
     html += '<div style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">VLAN 列表 (仅二层划分, 无 VLANIF IP):</div>';
     allIds.forEach(function(v) {
       var isDerived = derived.indexOf(v) >= 0;
       var tag = isDerived ? '反推' : '手动';
-      html += '<div style="display:inline-flex;align-items:center;gap:2px;margin:3px 6px 3px 0;padding:3px 8px;background:' + (isDerived ? '#DBEAFE' : '#FEF2F2') + ';border:1px solid ' + (isDerived ? '#93C5FD' : '#FECACA') + ';border-radius:6px;padding:4px 8px;gap:4px;">' +
+      html += '<div style="display:inline-flex;align-items:center;gap:4px;margin:3px 6px 3px 0;padding:4px 8px;background:' + (isDerived ? 'var(--accent-soft)' : 'color-mix(in srgb, var(--danger) 8%, transparent)') + ';border:1px solid ' + (isDerived ? 'var(--border-medium)' : 'color-mix(in srgb, var(--danger) 35%, var(--border-light))') + ';border-radius:6px;">' +
         '<span style="font-weight:600;color:var(--accent);">' + escapeHtml(v) + '</span>' +
         '<span style="color:var(--text-muted);margin-left:2px;font-size:10px;">' + tag + '</span>';
       // 仅手动添加的可以删除（用 data 属性 + 事件委托，避免内联 onclick）
       if (!isDerived) {
-        html += '<button type="button" data-act="del-l2-vlan" data-vlan="' + escapeHtml(v) + '" title="删除此 VLAN ID" style="background:#DC2626;color:white;border:none;border-radius:3px;padding:1px 8px;font-size:10px;cursor:pointer;">🗑 删除</button>';
+        html += '<button type="button" data-act="del-l2-vlan" data-vlan="' + escapeHtml(v) + '" title="删除此 VLAN ID" style="background:var(--danger);color:#fff;border:none;border-radius:3px;padding:1px 8px;font-size:10px;cursor:pointer;">删除</button>';
       }
       html += '</div>';
     });
@@ -763,6 +811,21 @@ function openPropsModal() {
   document.getElementById('props-vlan').value = vlanVal;
   document.getElementById('props-ports').value = sel.ports || 0;
   document.getElementById('props-vendor').value = sel.vendor || '';
+  // 路由标识 / 安全基线字段
+  var extra = {
+    'props-loopback': sel.loopback || '',
+    'props-router-id': sel.routerId || '',
+    'props-snmp': sel.snmpCommunity || '',
+    'props-admin-user': sel.adminUser || '',
+    'props-admin-password': sel.adminPassword || '',
+    'props-ntp': sel.ntpServer || '',
+    'props-loghost': sel.logHost || '',
+    'props-dhcp-relay': sel.dhcpRelayServer || ''
+  };
+  Object.keys(extra).forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) el.value = extra[id];
+  });
 
   var layerSel = document.getElementById('props-layer');
   if (isSw) {
@@ -787,7 +850,16 @@ function saveProps() {
     mask:    document.getElementById('props-mask').value.trim(),
     vlan:    document.getElementById('props-vlan').value.trim(),
     ports:   parseInt(document.getElementById('props-ports').value, 10) || 0,
+    loopback:       (document.getElementById('props-loopback') || {}).value || '',
+    routerId:       (document.getElementById('props-router-id') || {}).value || '',
+    snmpCommunity:  (document.getElementById('props-snmp') || {}).value || '',
+    adminUser:      (document.getElementById('props-admin-user') || {}).value || '',
+    adminPassword:  (document.getElementById('props-admin-password') || {}).value || '',
+    ntpServer:      (document.getElementById('props-ntp') || {}).value || '',
+    logHost:        (document.getElementById('props-loghost') || {}).value || '',
+    dhcpRelayServer:(document.getElementById('props-dhcp-relay') || {}).value || '',
   };
+  Object.keys(props).forEach(function(k) { props[k] = typeof props[k] === 'string' ? props[k].trim() : props[k]; });
 
   // 交换机层级
   var layerSel = document.getElementById('props-layer');

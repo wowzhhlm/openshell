@@ -1470,7 +1470,7 @@ async function connectIntoTab(tab, session, protocol) {
     term.writeln(`${cyan}◆ 第 ${tab.attempts} 次连接尝试${reset} ${dim}${new Date().toLocaleTimeString()}${reset}`);
     term.writeln('\x1b[90m────────────────────────────────────────\x1b[0m');
   } else {
-    let ver = '2.10';
+    let ver = '2.11';
     try { ver = await api.appVersion(); } catch (_) {}
     term.writeln(`${cyan}OpenShell ${ver}${reset} · ${protocol.toUpperCase()}`);
     term.writeln('Copyright (c) 2026 OpenShell contributors. All rights reserved.');
@@ -1959,6 +1959,8 @@ function applyPrefs() {
   const tt = terminalTheme(theme);
   // 同步原生窗口背景，避免拖动/缩放窗口时闪出另一套底色
   if (api && typeof api.setWindowBackground === 'function') { try { api.setWindowBackground(tt.background); } catch (_) {} }
+  // 2.11 把当前昼夜主题同步给主进程，由其推送给已打开的拓扑窗口
+  if (api && typeof api.setTheme === 'function') { try { api.setTheme(theme); } catch (_) {} }
   tabs.forEach((t) => {
     t.term.options.fontSize = p.fontSize;
     t.term.options.theme = tt;
@@ -2724,7 +2726,7 @@ const menuActions = {
   'font-larger': () => { const p = getPrefs(); p.fontSize = Math.min(24, (p.fontSize || 14) + 1); saveJSON(PREFS_KEY, p); applyPrefs(); },
   'font-smaller': () => { const p = getPrefs(); p.fontSize = Math.max(10, (p.fontSize || 14) - 1); saveJSON(PREFS_KEY, p); applyPrefs(); },
   'about': async () => {
-    let ver = '2.10';
+    let ver = '2.11';
     try { ver = await api.appVersion(); } catch (_) {}
     const mode = outputPaths.portable ? '免安装模式（数据随程序目录）' : '标准模式';
     alert(`openshell ${ver}\n开源 · 多协议 · 无注册 · 无有效期\n\n运行模式：${mode}\n默认输出目录：\n${outputPaths.root}\n\n许可证：MIT`);
@@ -3050,7 +3052,22 @@ function openLinuxModal() {
 $('linux-search').oninput = renderLinuxList;
 $('linux-category').onchange = renderLinuxList;
 
-/* ---------------- 下发配置到交换机 ---------------- */
+/* ---------------- 下发配置到交换机（2.11 厂商感知 / diff / 回滚 / 快照） ---------------- */
+let deployLastRollback = '';
+function deployDiffText(diff, hasRunning) {
+  if (!diff) {
+    return hasRunning === false
+      ? '未能解析现网配置（厂商选择是否匹配？），无法计算差异。可直接「下发并保存配置」按完整配置下发。'
+      : '';
+  }
+  const st = diff.stats || { add: (diff.adds || []).length, remove: (diff.removes || []).length };
+  const lines = [];
+  lines.push(diff.empty ? '现网配置与待下发配置一致（幂等校验通过），无需变更。'
+    : '差异：新增 ' + st.add + ' 项，移除/覆盖 ' + st.remove + ' 项。');
+  if (diff.patchText) { lines.push('', '── 最小增量脚本（将只下发以下命令） ──', String(diff.patchText).trim()); }
+  if (diff.rollbackText) { lines.push('', '── 回滚脚本（已填入下方文本框） ──', String(diff.rollbackText).trim()); }
+  return lines.join('\n');
+}
 function openDeployModal() {
   const sel = $('deploy-session');
   sel.textContent = '';
@@ -3063,30 +3080,94 @@ function openDeployModal() {
     });
   }
   $('deploy-result').textContent = '';
+  if ($('deploy-rollback')) $('deploy-rollback').value = '';
+  deployLastRollback = '';
   $('deploy-modal').classList.remove('hidden');
 }
-$('btn-deploy-do').onclick = async () => {
+function deployTarget() {
   const id = $('deploy-session').value;
-  const text = $('deploy-text').value.trim();
-  if (!id) { alert('请先选择目标 SSH 会话。'); return; }
-  if (!text) { alert('请粘贴要下发的配置命令。'); return; }
   const session = getSessions().find((s) => s.id === id);
-  if (!session) { alert('找不到目标会话。'); return; }
-  if (!confirm(`即将把配置下发到 ${session.user}@${session.host}:${session.port} 并保存，确定继续？`)) return;
-  $('deploy-result').textContent = '正在下发，请稍候…';
+  return session || null;
+}
+function deployRequest(session, dryRun) {
+  const vendor = $('deploy-vendor') ? $('deploy-vendor').value : '';
+  const payload = {
+    text: $('deploy-text').value.trim(),
+    vendor: vendor,
+    dryRun: !!dryRun,
+    deviceName: String(session.name || session.host || 'device')
+  };
+  return api.deployConfig({ ...session, credentialId: session.credentialId || session.id }, payload);
+}
+if ($('btn-deploy-preview')) {
+  $('btn-deploy-preview').onclick = async () => {
+    const session = deployTarget();
+    if (!session) { alert('请先选择目标 SSH 会话。'); return; }
+    if (!$('deploy-text').value.trim()) { alert('请粘贴要下发的配置命令。'); return; }
+    $('deploy-result').textContent = '正在连接 ' + session.host + ' 拉取现网配置并计算差异（只读，不会修改设备）…';
+    status('正在拉取现网配置并对比');
+    try {
+      const r = await deployRequest(session, true);
+      if (!r || !r.ok) {
+        $('deploy-result').textContent = '预览失败：' + ((r && r.error) || '未知错误');
+        status('配置预览失败');
+        return;
+      }
+      $('deploy-rollback').value = (r.diff && r.diff.rollbackText) || '';
+      deployLastRollback = $('deploy-rollback').value;
+      const head = '【' + (r.vendor || '通用') + '】' + (r.message || '') + '\n\n';
+      $('deploy-result').textContent = head + (deployDiffText(r.diff, r.hasRunning) || '（无差异信息）');
+      status('已生成差异预览');
+    } catch (e) {
+      $('deploy-result').textContent = '预览失败：' + (e.message || e);
+      status('配置预览失败');
+    }
+  };
+}
+$('btn-deploy-do').onclick = async () => {
+  const session = deployTarget();
+  if (!session) { alert('请先选择目标 SSH 会话。'); return; }
+  const text = $('deploy-text').value.trim();
+  if (!text) { alert('请粘贴要下发的配置命令。'); return; }
+  const vendorLabel = $('deploy-vendor') && $('deploy-vendor').selectedOptions.length
+    ? $('deploy-vendor').selectedOptions[0].textContent : '通用';
+  if (!confirm(`即将把配置下发到 ${session.user}@${session.host}:${session.port}（厂商方言：${vendorLabel}）。\n将先拉取现网配置计算最小增量，无错误才自动保存并留下配置快照，确定继续？`)) return;
+  $('deploy-result').textContent = '正在拉取现网配置、计算差异并下发，请稍候（大配置可能需 30 秒以上）…';
   status('正在下发配置到 ' + session.host);
   try {
-    const commands = text.split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith('!'));
-    const r = await api.deployConfig({ ...session, credentialId: session.credentialId || session.id }, commands);
-    if (r.ok) {
-      $('deploy-result').textContent = '下发完成。设备返回（末尾）：\n' + (r.output || '（无输出）');
-      status('配置下发完成：' + session.host);
+    const r = await deployRequest(session, false);
+    if (r && r.ok) {
+      const lines = [];
+      if (r.noChange) {
+        lines.push('无需变更：' + (r.message || '配置与现网一致'));
+      } else {
+        lines.push('下发完成：应用 ' + (r.applied || 0) + ' 条命令' + (r.saved ? '，已保存配置（' + (r.vendor || '通用') + '）' : '，未保存（设备无保存命令）'));
+        if (r.diff && r.diff.stats) lines.push('差异：新增 ' + r.diff.stats.add + ' 项 / 移除 ' + r.diff.stats.remove + ' 项');
+        if (r.beforeSnapshot) lines.push('下发前快照：' + r.beforeSnapshot);
+        if (r.afterSnapshot) lines.push('下发后快照：' + r.afterSnapshot);
+      }
+      if (r.diff && r.diff.rollbackText) { $('deploy-rollback').value = r.diff.rollbackText; deployLastRollback = r.diff.rollbackText; }
+      lines.push('', '设备返回（末尾）：', r.output || '（无输出）');
+      $('deploy-result').textContent = lines.join('\n');
+      status(r.noChange ? '配置无变化：' + session.host : '配置下发完成：' + session.host);
     } else {
-      $('deploy-result').textContent = '下发失败：' + (r.error || '未知错误');
+      let msg = '下发失败：' + ((r && r.error) || '未知错误');
+      if (r && r.diff) {
+        if (r.diff.rollbackText) { $('deploy-rollback').value = r.diff.rollbackText; deployLastRollback = r.diff.rollbackText; }
+        msg += '\n\n' + deployDiffText(r.diff, true);
+      }
+      $('deploy-result').textContent = msg;
       status('配置下发失败');
     }
   } catch (e) { $('deploy-result').textContent = '下发失败：' + (e.message || e); status('配置下发失败'); }
 };
+if ($('btn-deploy-copy-rollback')) {
+  $('btn-deploy-copy-rollback').onclick = async () => {
+    const text = ($('deploy-rollback') && $('deploy-rollback').value) || deployLastRollback;
+    if (!text.trim()) { status('暂无回滚脚本，请先「拉取现网并对比」'); return; }
+    try { await api.writeClipboard(text); status('回滚脚本已复制'); } catch (_) { status('复制失败'); }
+  };
+}
 
 /* ======================================================================
    2.4 终端效率工具（clean-room 实现，对标公开产品特性：查找栏 / 关键字高亮集 /
@@ -3766,7 +3847,7 @@ if (!api || !Fmt || !Terminal || !FitAddon || !TTools || !window.CommandDict) {
         outputPaths = d;
         if ($('be-dir') && !$('be-dir').value) $('be-dir').value = d.exports;
         const sr = $('status-right');
-        if (sr) sr.textContent = 'openshell 2.10 · MIT · ' + (d.portable ? '免安装模式 · 数据目录 ' + d.root : '输出目录 ' + d.root);
+        if (sr) sr.textContent = 'openshell 2.11 · MIT · ' + (d.portable ? '免安装模式 · 数据目录 ' + d.root : '输出目录 ' + d.root);
       }
     }).catch(() => {});
   }

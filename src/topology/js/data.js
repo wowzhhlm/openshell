@@ -74,17 +74,14 @@ const DeviceTypeDefs = {
 const DeviceCategories = [
   {
     name:  '网络设备',
-    icon:  '🌐',
     types: ['router', 'core_switch', 'agg_switch', 'acc_switch'],
   },
   {
     name:  '终端设备',
-    icon:  '💻',
     types: ['pc', 'server'],
   },
   {
     name:  '监控设备',
-    icon:  '📹',
     types: ['camera', 'nvr'],
   },
 ];
@@ -140,14 +137,18 @@ const SwitchLayerOptions = [
   { slug: 'l2', label: '二层交换机 (L2) — 仅 VLAN + 管理 IP' },
 ];
 
-/** 批量功能勾选框 (预留，后续接入命令模板) */
+/** 批量功能勾选框（已接入声明式渲染引擎 engine.js） */
 const FeatureList = [
-  { slug: 'dhcp',         label: 'DHCP 服务' },
-  { slug: 'anti_private', label: '防私接' },
-  { slug: 'port_agg',     label: '端口聚合' },
+  { slug: 'dhcp',         label: 'DHCP 服务（三层设备启用地址池 / 中继）' },
+  { slug: 'anti_private', label: '防私接（端口安全）' },
+  { slug: 'port_agg',     label: '端口聚合（Eth-Trunk / Port-channel）' },
   { slug: 'stp',          label: '生成树' },
-  { slug: 'remote_mgmt',  label: '远程管理' },
-  { slug: 'no_intercom',  label: '禁止互通' },
+  { slug: 'remote_mgmt',  label: '远程管理（SSH + SNMP）' },
+  { slug: 'no_intercom',  label: '禁止互通（端口隔离）' },
+  { slug: 'sec_baseline', label: '安全基线（AAA 本地管理员 / 关闭 Telnet / NTP / 日志 / 超时）' },
+  { slug: 'static_route', label: '静态明细路由' },
+  { slug: 'ospf',         label: 'OSPF 单区域（Area 0）' },
+  { slug: 'vrrp',         label: 'VRRP / HSRP 冗余网关' },
 ];
 
 /** 连线类型 (影响链路样式) */

@@ -16,6 +16,9 @@ const Vault = require('./vault');
 const FTP = require('./ftp');
 const Fmt = require('./session-format');
 const { normalizeProxy, openProxyTunnel } = require('./net-tunnel');
+const DeployProfile = require('./topology/js/deploy-profile');
+const ConfigDiff = require('./topology/js/config-diff');
+const { runShellSession, buildDeviceCfg, sanitizeSnapshotName } = require('./device-cli');
 
 // 构建"现代优先 + 兼容旧设备"的算法列表：直接使用 ssh2 官方 DEFAULT/SUPPORTED 全集，
 // 把旧算法（group14-sha1 / group1-sha1 / cbc / 3des / ssh-rsa / ssh-dss）也纳入，
@@ -29,6 +32,7 @@ const HOSTKEY_LIST = uniq([...(SSH_CONST.DEFAULT_SERVER_HOST_KEY || []), ...(SSH
 const HMAC_LIST = uniq([...(SSH_CONST.DEFAULT_MAC || []), ...(SSH_CONST.SUPPORTED_MAC || [])]);
 
 let mainWindow = null;
+let topologyWindow = null;
 const tabs = new Map();
 
 /* ---------------- 运行时路径 ----------------
@@ -239,7 +243,7 @@ function createWindow() {
     minWidth: MIN_WIN_WIDTH,
     minHeight: MIN_WIN_HEIGHT,
     backgroundColor: '#ffffff',
-    title: 'openshell 2.10 - 多协议终端与网络拓扑配置工具',
+    title: 'openshell 2.11 - 多协议终端与网络拓扑配置工具',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
@@ -273,7 +277,16 @@ function decodeTextBuffer(buf) {
 }
 
 /* ---------------- 窗口与对话框 ---------------- */
-ipcMain.handle('app:version', () => '2.10');
+const APP_VERSION = '2.11';
+ipcMain.handle('app:version', () => '2.11');
+/* 2.11 主题同步：主窗口切昼夜主题时记录，并推送给已打开的拓扑窗口 */
+let currentTheme = 'light';
+ipcMain.on('ui:setTheme', (_event, theme) => {
+  currentTheme = theme === 'dark' ? 'dark' : 'light';
+  if (topologyWindow && !topologyWindow.isDestroyed()) {
+    try { topologyWindow.webContents.send('topology:theme', currentTheme); } catch {}
+  }
+});
 ipcMain.on('ui:setBackground', (_event, color) => {
   const hex = typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color) ? color : null;
   if (hex && mainWindow && !mainWindow.isDestroyed()) mainWindow.setBackgroundColor(hex);
@@ -1307,7 +1320,6 @@ ipcMain.handle('sftp:delete', async (_event, tabId, remotePath, isDir) => {
   return { ok: true };
 });
 
-let topologyWindow = null;
 function openTopologyWindow() {
   if (topologyWindow && !topologyWindow.isDestroyed()) {
     topologyWindow.focus();
@@ -1316,7 +1328,8 @@ function openTopologyWindow() {
   topologyWindow = new BrowserWindow({
     width: 1500,
     height: 960,
-    title: 'openshell · 网络拓扑配置工具',
+    title: 'openshell 2.11 · 网络拓扑配置工具',
+    backgroundColor: currentTheme === 'dark' ? '#14161a' : '#f4f4f0',
     webPreferences: {
       preload: path.join(__dirname, 'topology', 'preload.js'),
       nodeIntegration: false,
@@ -1326,11 +1339,22 @@ function openTopologyWindow() {
     }
   });
   topologyWindow.loadFile(path.join(__dirname, 'topology', 'index.html'));
+  topologyWindow.webContents.on('did-finish-load', () => {
+    if (topologyWindow && !topologyWindow.isDestroyed()) {
+      try { topologyWindow.webContents.send('topology:theme', currentTheme); } catch {}
+    }
+  });
   attachEditContextMenu(topologyWindow);
   topologyWindow.on('closed', () => { topologyWindow = null; });
 }
 
 ipcMain.handle('topology:open', () => { openTopologyWindow(); return { ok: true }; });
+ipcMain.handle('topology:getAppInfo', () => ({ version: APP_VERSION, theme: currentTheme }));
+ipcMain.handle('topology:setTheme', (_event, theme) => {
+  // 拓扑窗口内切换主题：只记录，供下次打开/主窗口同步；不回推，避免与上方主题广播形成回环
+  currentTheme = theme === 'dark' ? 'dark' : 'light';
+  return { ok: true, theme: currentTheme };
+});
 
 /* ---------------- 拓扑配置包导出（智能面板） ----------------
    渲染层只允许提交 [{name, content}]，文件名/内容/数量全部在主进程复核，
@@ -1375,7 +1399,7 @@ ipcMain.handle('topology:saveConfigPackage', async (_event, payload) => {
     '',
     ...written.map((n, i) => String(i + 1).padStart(2, '0') + '. ' + n),
     '',
-    '⚠ 请先人工复核配置，确认无误后再下发到设备。',
+    '请先人工复核配置，确认无误后再下发到设备。',
     '"!" 开头的行为阅读注释，部分设备不接受注释行，下发前可整行删除。'
   ].join('\r\n');
   await fsp.writeFile(path.join(dir, '清单.txt'), manifest, 'utf8');
@@ -1617,84 +1641,209 @@ ipcMain.handle('rdp:launch', async (_event, session) => {
   };
 });
 
-/* 设备回显里代表命令被拒绝/出错的关键字（大小写不敏感）。
-   命中任意一个就不自动保存、并把结果判为失败，避免把错误配置写进设备。 */
-const DEPLOY_ERROR_PATTERN = /(?:^|\n)[^\n]* (?:%|Error:|Unknown command|Unrecognized command|Invalid input|Ambiguous command|Command not found|Wrong parameter|Syntax error|错误|无效|不匹配)/i;
+/* ---------------- 2.11 设备配置闭环（厂商感知 / diff / 回滚 / 快照） ----------------
+   · 下发前先拉 running-config，交给 ConfigDiff 算最小增量（顺序无关、二次下发 diff 为空）
+   · 进入 / 退出 / 保存命令按厂商取 DeployProfile（华为/H3C system-view…return+save，
+     思科/锐捷/TP-Link configure terminal…end+write memory）
+   · 设备返回报错立即中止且不保存；下发前后各留一份配置快照到 导出/设备快照
+   · 明文命令逐条检查错误，绝不在出错时执行保存
+   ---------------------------------------------------------------------------- */
+const SNAPSHOT_DIR = path.join(EXPORT_DIR, '设备快照');
 
-ipcMain.handle('net:deployConfig', async (_event, session, commands) => {
-  // 复用 SSH 连接，把生成的交换机配置逐条下发（system-view 批量粘贴）
-  const cfg = {
-    host: String(session.host || ''),
-    port: Number(session.port) || 22,
-    username: String(session.user || ''),
-    password: inlineCredential(session, 'password') || decryptCredential(session.credentialId || session.id, 'password'),
-    privateKey: session.keyfile ? (() => { try { return fs.readFileSync(session.keyfile); } catch { return undefined; } })() : undefined,
-    passphrase: inlineCredential(session, 'passphrase') || decryptCredential(session.credentialId || session.id, 'passphrase') || undefined,
-    readyTimeout: 20000
+function resolveSessionCred(session) {
+  const s = session || {};
+  return {
+    password: inlineCredential(s, 'password') || decryptCredential(s.credentialId || s.id, 'password'),
+    passphrase: inlineCredential(s, 'passphrase') || decryptCredential(s.credentialId || s.id, 'passphrase') || undefined
   };
+}
+function computeDeviceCfg(session) { return buildDeviceCfg(session, resolveSessionCred); }
+function stampNow() { return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19); }
+
+async function readRendererSessions() {
+  try {
+    if (!mainWindow || mainWindow.isDestroyed()) return [];
+    const raw = await mainWindow.webContents.executeJavaScript('localStorage.getItem("openshell.sessions.v1")', true);
+    const list = JSON.parse(raw || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch { return []; }
+}
+async function findRendererSession(id) {
+  const list = await readRendererSessions();
+  return list.find((s) => s && (String(s.id) === id || String(s.name) === id)) || null;
+}
+
+function normalizeDeployPayload(commandsOrOpts) {
+  if (Array.isArray(commandsOrOpts)) return { text: commandsOrOpts.join('\n'), vendor: '', dryRun: false, deviceName: '', useDiff: true };
+  if (typeof commandsOrOpts === 'string') return { text: commandsOrOpts, vendor: '', dryRun: false, deviceName: '', useDiff: true };
+  const o = commandsOrOpts && typeof commandsOrOpts === 'object' ? commandsOrOpts : {};
+  let text = '';
+  if (Array.isArray(o.commands)) text = o.commands.join('\n');
+  else if (typeof o.text === 'string') text = o.text;
+  return {
+    text: text,
+    vendor: String(o.vendor || ''),
+    dryRun: o.dryRun === true,
+    deviceName: String(o.deviceName || ''),
+    useDiff: o.useDiff !== false
+  };
+}
+
+function snapshotWrite(deviceName, kind, text) {
+  try {
+    fs.mkdirSync(SNAPSHOT_DIR, { recursive: true });
+    const file = path.join(SNAPSHOT_DIR, sanitizeSnapshotName(deviceName) + '-' + stampNow() + '-' + kind + '.cfg');
+    fs.writeFileSync(file, String(text || ''), 'utf8');
+    return file;
+  } catch (e) { return ''; }
+}
+
+async function deployConfigToDevice(session, commandsOrOpts) {
+  const opt = normalizeDeployPayload(commandsOrOpts);
+  const cfg = computeDeviceCfg(session);
   if (!cfg.host) return { ok: false, error: '目标交换机主机不能为空' };
-  const text = Array.isArray(commands) ? commands.join('\n') : String(commands || '');
-  if (!text.trim()) return { ok: false, error: '没有可下发的命令' };
-  return await new Promise((resolve) => {
-    const conn = new Client();
-    const logs = [];
-    let settled = false;
-    let timer = null;
-    const finish = (result) => {
-      if (settled) return;
-      settled = true;
-      if (timer) { clearTimeout(timer); timer = null; }
-      try { conn.end(); } catch {}
-      resolve(result);
+  if (!String(opt.text || '').trim()) return { ok: false, error: '没有可下发的命令' };
+  const vendor = opt.vendor || session.vendor || '';
+  const plan = DeployProfile.buildDeployPlan(opt.text, vendor);
+  const prof = plan.profile;
+  const deviceName = opt.deviceName || String(session.name || session.host || 'device');
+  const pagerCmds = Array.isArray(prof.pager) ? prof.pager : [];
+  const run = (handler) => runShellSession(cfg, handler, { timeout: 180000, promptPattern: prof.promptPattern });
+
+  // 1) 仅预览：拉取现网配置并返回 diff，不改动设备
+  if (opt.dryRun) {
+    const res = await run(async (sh) => {
+      for (const c of pagerCmds) { try { await sh.sendAndWait(c, { maxMs: 2500, idleMs: 400 }); } catch {} }
+      const running = String(await sh.sendAndWait(prof.showRunning, { maxMs: 20000, idleMs: 1500 }) || '');
+      const hasConfig = running.trim().length > 20;
+      const diff = hasConfig ? ConfigDiff.diffConfig(opt.text, running, vendor) : null;
+      return { dryRun: true, vendor: prof.vendor, running: running.slice(0, 200000), hasRunning: hasConfig, diff: diff, output: running.slice(-4000) };
+    });
+    if (!res.ok) return { ok: false, error: res.error, logs: res.logs };
+    return {
+      ok: true, dryRun: true, vendor: prof.vendor, diff: res.diff, hasRunning: res.hasRunning,
+      running: res.running, output: res.output, logs: res.logs,
+      message: res.hasRunning
+        ? (res.diff && res.diff.empty ? '配置与现网一致，无需变更' : '已拉取现网配置并生成差异')
+        : '未能识别现网配置，无法计算差异'
     };
-    conn.on('ready', () => {
-      timer = setTimeout(() => finish({ ok: false, error: '下发超时：设备未在 12 秒内响应，请检查命令是否被设备接受', logs, output: '' }), 12000);
-      conn.shell((err, stream) => {
-        if (err) { finish({ ok: false, error: '打开设备 Shell 失败：' + err.message, logs }); return; }
-        let buf = '';
-        stream.on('data', (d) => { buf += decodeTextBuffer(d); });
-        stream.stderr.on('data', (d) => { buf += decodeTextBuffer(d); });
-        stream.on('close', () => {
-          // 流被设备提前关闭：若尚未 settle，视为失败（命令可能未下发完）
-          if (!settled) finish({ ok: false, error: '设备连接在配置完成前关闭', logs, output: buf.slice(-4000) });
-        });
-        stream.on('error', (e) => finish({ ok: false, error: '设备流错误：' + e.message, logs, output: buf.slice(-4000) }));
-        setTimeout(() => {
-          let wrote = true;
-          try { stream.write(text + '\nreturn\n'); logs.push('已下发 ' + text.split('\n').length + ' 条命令'); }
-          catch (e) { wrote = false; finish({ ok: false, error: '写入设备失败：' + e.message, logs }); }
-          if (!wrote) return;
-          // 等待设备回显后再判定成败；无错误才自动保存（配合界面的二次确认）
-          setTimeout(() => {
-            if (settled) return;
-            const out = buf.slice(-4000);
-            const hasError = DEPLOY_ERROR_PATTERN.test(buf);
-            if (hasError) {
-              finish({ ok: false, error: '设备返回错误，已中止且未保存。请检查下方回显：\n' + out, logs, output: out });
-              return;
-            }
-            try {
-              stream.write('save\ny\n');
-              logs.push('回显无错误，已发送 save 保存');
-            } catch (e) {
-              finish({ ok: false, error: '配置已下发但保存命令写入失败：' + e.message, logs, output: out });
-              return;
-            }
-            // 给 save 一点回显时间后收尾
-            setTimeout(() => {
-              if (settled) return;
-              finish({ ok: true, output: buf.slice(-4000), logs, saved: true });
-            }, 1500);
-          }, 4000);
-        }, 500);
-      });
-    });
-    conn.on('close', () => {
-      if (!settled) finish({ ok: false, error: 'SSH 连接在配置完成前关闭', logs });
-    });
-    conn.on('error', (e) => finish({ ok: false, error: e.message, logs }));
-    try { conn.connect(cfg); } catch (e) { finish({ ok: false, error: e.message, logs }); }
+  }
+
+  // 2) 真正下发：抓现网 → 最小增量 → 下发 → 校验 → 保存 → 快照
+  const res = await run(async (sh) => {
+    for (const c of pagerCmds) { try { await sh.sendAndWait(c, { maxMs: 2500, idleMs: 400 }); } catch {} }
+    let runningBefore = '';
+    if (opt.useDiff) {
+      const raw = String(await sh.sendAndWait(prof.showRunning, { maxMs: 20000, idleMs: 1500 }) || '');
+      if (raw.trim().length > 20) runningBefore = raw;
+    }
+    let diff = null;
+    let bodyLines = plan.body.slice();
+    let blockText = '';
+    if (runningBefore) {
+      diff = ConfigDiff.diffConfig(opt.text, runningBefore, vendor);
+      if (diff.empty) {
+        return { noChange: true, saved: false, applied: 0, vendor: prof.vendor, diff: diff, output: '配置与现网一致，未下发任何命令', message: '配置已是最新，未做任何变更' };
+      }
+      const patchLines = String(diff.patchText || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      if (patchLines.length) bodyLines = patchLines;
+    }
+    for (const en of plan.enter) await sh.sendAndWait(en, { maxMs: 6000, idleMs: 700 });
+    const block = bodyLines.join('\n');
+    const blockOut = await sh.sendBlock(block, { maxMs: Math.min(60000, 8000 + bodyLines.length * 250), idleMs: 1500 });
+    if (DeployProfile.hasError(blockOut, vendor)) {
+      for (const ex of plan.exit) { try { await sh.sendAndWait(ex, { maxMs: 4000, idleMs: 400 }); } catch {} }
+      return { failed: true, error: '设备拒绝命令，已中止且未保存。设备回显（末尾）：\n' + blockOut.slice(-2000), applied: 0, output: blockOut.slice(-4000), diff: diff };
+    }
+    for (const ex of plan.exit) await sh.sendAndWait(ex, { maxMs: 5000, idleMs: 500 });
+    let saveOut = '';
+    for (const sv of plan.save) {
+      const out = await sh.sendAndWait(sv, { maxMs: 8000, idleMs: 900 });
+      saveOut += out + '\n';
+      if (DeployProfile.hasError(out, vendor)) {
+        return { failed: true, error: '保存配置失败：' + out.slice(-1500), saved: false, applied: bodyLines.length, output: (blockOut + '\n' + saveOut).slice(-4000), diff: diff };
+      }
+    }
+    const saved = plan.save.length > 0;
+    let runningAfter = '';
+    try {
+      const out = String(await sh.sendAndWait(prof.showRunning, { maxMs: 20000, idleMs: 1500 }) || '');
+      if (out.trim().length > 20) runningAfter = out;
+    } catch {}
+    return { vendor: prof.vendor, diff: diff, applied: bodyLines.length, saved: saved, runningBefore: runningBefore, runningAfter: runningAfter, output: (blockOut + '\n' + saveOut).slice(-4000) };
   });
+  if (!res.ok) return { ok: false, error: res.error, logs: res.logs };
+  if (res.failed) return { ok: false, error: res.error, logs: res.logs, output: res.output, diff: res.diff };
+  const payload = { ok: true, vendor: res.vendor, diff: res.diff || null, applied: res.applied || 0, saved: !!res.saved, noChange: !!res.noChange, output: res.output || res.message || '', logs: res.logs };
+  if (res.noChange) { payload.message = res.message; return payload; }
+  if (res.runningBefore) payload.beforeSnapshot = snapshotWrite(deviceName, 'before', res.runningBefore);
+  if (res.runningAfter) payload.afterSnapshot = snapshotWrite(deviceName, 'after', res.runningAfter);
+  const notes = [];
+  if (payload.beforeSnapshot) notes.push('下发前快照已保存');
+  if (payload.afterSnapshot) notes.push('下发后快照已保存');
+  if (notes.length) payload.message = notes.join('；');
+  return payload;
+}
+
+ipcMain.handle('net:deployConfig', async (_event, session, commandsOrOpts) => {
+  return await deployConfigToDevice(session || {}, commandsOrOpts);
+});
+
+/* ---------------- 拓扑窗口：会话列表 / 只读采集 / Batfish 本地探测 ---------------- */
+ipcMain.handle('topology:listSessions', async () => {
+  const list = await readRendererSessions();
+  return list.filter((s) => s && ['ssh', 'sftp'].includes(String(s.protocol || 'ssh').toLowerCase()))
+    .map((s) => ({ id: s.id, name: s.name || '', host: s.host || '', port: s.port || 22, user: s.user || '', protocol: String(s.protocol || 'ssh').toLowerCase() }));
+});
+
+ipcMain.handle('topology:collectLive', async (_event, payload) => {
+  const p = payload && typeof payload === 'object' ? payload : {};
+  const session = await findRendererSession(String(p.sessionId || ''));
+  if (!session) return { ok: false, error: '未找到已保存的会话（请确认主窗口保存过该 SSH 会话）' };
+  if (!['ssh', 'sftp'].includes(String(session.protocol || 'ssh').toLowerCase())) return { ok: false, error: '该会话不是 SSH/SFTP 协议，无法执行设备命令' };
+  const cfg = computeDeviceCfg(session);
+  if (!cfg.host) return { ok: false, error: '会话缺少主机地址' };
+  const prof = DeployProfile.profileFor(p.vendor || session.vendor || '');
+  const res = await runShellSession(cfg, async (sh) => {
+    for (const c of (prof.pager || [])) { try { await sh.sendAndWait(c, { maxMs: 2500, idleMs: 400 }); } catch {} }
+    const errors = [];
+    async function collect(cmds) {
+      const parts = [];
+      for (const c of cmds || []) {
+        try {
+          const out = await sh.sendAndWait(c, { maxMs: 15000, idleMs: 1200 });
+          if (DeployProfile.hasError(out, prof.vendor)) errors.push(c + ': ' + out.slice(0, 200));
+          else if (out.trim()) parts.push(out);
+        } catch (e) { errors.push(c + ': ' + (e.message || e)); }
+      }
+      return parts.join('\n');
+    }
+    const lldp = await collect(prof.showLldp || []);
+    const cdp = await collect(prof.showCdp || []);
+    const ipBrief = await collect(prof.showIpBrief ? [prof.showIpBrief] : []);
+    const vlan = await collect(prof.showVlan ? [prof.showVlan] : []);
+    return { lldp: lldp, cdp: cdp, ipBrief: ipBrief, vlan: vlan, errors: errors };
+  }, { timeout: 120000, promptPattern: prof.promptPattern });
+  if (!res.ok) return { ok: false, error: res.error, logs: res.logs };
+  return { ok: true, vendor: prof.vendor, lldp: res.lldp || '', cdp: res.cdp || '', ipBrief: res.ipBrief || '', vlan: res.vlan || '', errors: res.errors || [] };
+});
+
+function probeCommand(cmd, args, timeout) {
+  try {
+    const out = execFileSync(cmd, args, { timeout: timeout || 6000, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return { ok: true, stdout: String(out || '') };
+  } catch (e) { return { ok: false, stdout: e && e.stdout ? String(e.stdout) : '' }; }
+}
+ipcMain.handle('topology:batfishCheck', async () => {
+  const v = probeCommand('docker', ['--version'], 5000);
+  const dockerReady = v.ok;
+  if (!dockerReady) return { docker: false, image: false, available: false, hint: '未检测到可用的 Docker（仅本地探测，不联网、不自动安装）' };
+  const imgs = probeCommand('docker', ['images', '--format', '{{.Repository}}:{{.Tag}}'], 8000);
+  const image = !!(imgs.ok && /batfish/i.test(imgs.stdout || ''));
+  return {
+    docker: true, image: image, available: image,
+    hint: image ? '可用：在终端运行 docker run --rm -v <快照目录>:/data batfish/allinone 做离线校验' : '未找到 batfish/allinone 镜像，可手动执行 docker pull batfish/allinone 后重新检测'
+  };
 });
 
 /* ---------------- 生命周期 ---------------- */

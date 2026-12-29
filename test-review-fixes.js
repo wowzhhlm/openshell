@@ -17,6 +17,7 @@ function ok(name, fn) {
 
 /* ============ 加载命令模板（与浏览器一致的全局脚本环境） ============ */
 const T = path.join(__dirname, 'src/topology/js/templates/');
+const J = path.join(__dirname, 'src/topology/js/');
 const store = {};
 const ctx = vm.createContext({
   console,
@@ -27,8 +28,8 @@ const ctx = vm.createContext({
     removeItem: (k) => { delete store[k]; }
   }
 });
-['registry.js', 'huawei_switch.js', 'cisco_switch.js', 'h3c_switch.js', 'ruijie_switch.js', 'tplink_switch.js']
-  .forEach((f) => vm.runInContext(fs.readFileSync(T + f, 'utf8'), ctx, { filename: f }));
+vm.runInContext(fs.readFileSync(T + 'registry.js', 'utf8'), ctx, { filename: 'registry.js' });
+vm.runInContext(fs.readFileSync(J + 'engine.js', 'utf8'), ctx, { filename: 'engine.js' });
 vm.runInContext('globalThis.__tpl = CmdTpl;', ctx);
 const CmdTpl = ctx.__tpl;
 
