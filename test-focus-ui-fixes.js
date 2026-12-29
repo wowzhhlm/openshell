@@ -16,7 +16,7 @@ assert(!/id="btn-sidebar-collapse"/.test(html), '不应在侧栏标题内新增�
 assert(!/data-action="toggle-sidebar"/.test(html), '不应新增隐藏侧栏菜单项');
 assert(!/id="btn-scroll-bottom"/.test(html), '不应新增右下角下箭头按钮');
 
-assert(/\.app\.sidebar-hidden \.sidebar \{ display: none; \}/.test(css), '隐藏时整栏收起，会话窗口向左扩展占满（不留空白）');
+assert(/\.app\.sidebar-hidden \.sidebar \{ display: none; \}/.test(css), '隐藏时整栏收起（由原生窗口同步向左收起，不留空白、不放大主区）');
 assert(/\.sidebar-handle \{/.test(css), '分界线按钮应有样式');
 assert(/\.app\.sidebar-hidden \.sidebar-handle span/.test(css), '隐藏后按钮仍可见并翻转方向');
 assert(/overflow-y: scroll !important/.test(css), 'xterm 滚动条应强制常驻');

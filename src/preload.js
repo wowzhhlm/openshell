@@ -41,7 +41,8 @@ const INVOKE_CHANNELS = [
   'sftp:upload',
   'sftp:download',
   'sftp:delete',
-  'sftp:downloadDir'
+  'sftp:downloadDir',
+  'ui:setSidebarCollapsed'
 ];
 
 const SEND_CHANNELS = [
@@ -81,6 +82,8 @@ contextBridge.exposeInMainWorld('openshell', {
   setContextGuard: (v) => { try { ipcRenderer.sendSync('ctx:guard', !!v); } catch (_) {} },
   // 2.7 主题切换时同步原生窗口背景色，避免拖动/缩放窗口时闪出错误底色
   setWindowBackground: (color) => send('ui:setBackground', color),
+  // 2.10 会话栏收起 / 展开时同步收放原生窗口宽度（保持会话主区宽度不变）
+  setSidebarCollapsed: (collapsed, width) => invoke('ui:setSidebarCollapsed', { collapsed: !!collapsed, width: Number(width) || 212 }),
   appVersion: () => invoke('app:version'),
   outputDirs: () => invoke('app:outputDirs'),
   openOutputDir: (which) => invoke('app:openPath', which),

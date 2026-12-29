@@ -215,14 +215,31 @@ function attachEditContextMenu(win) {
   });
 }
 
+const MIN_WIN_WIDTH = 960;
+const MIN_WIN_HEIGHT = 640;
+let sidebarCollapsed = false;
+let sidebarCollapseState = null;
+let sidebarWindowQueue = Promise.resolve();
+const waitMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function waitUntil(fn, timeout = 800) {
+  const start = Date.now();
+  while (Date.now() - start < timeout) {
+    if (fn()) return true;
+    await waitMs(20);
+  }
+  return false;
+}
+
 function createWindow() {
+  sidebarCollapsed = false;
+  sidebarCollapseState = null;
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
-    minWidth: 960,
-    minHeight: 640,
+    minWidth: MIN_WIN_WIDTH,
+    minHeight: MIN_WIN_HEIGHT,
     backgroundColor: '#ffffff',
-    title: 'openshell 2.9 - 多协议终端与网络拓扑配置工具',
+    title: 'openshell 2.10 - 多协议终端与网络拓扑配置工具',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
@@ -237,6 +254,8 @@ function createWindow() {
     tabs.forEach((tab) => closeTabResources(tab));
     tabs.clear();
     mainWindow = null;
+    sidebarCollapsed = false;
+    sidebarCollapseState = null;
   });
 }
 
@@ -254,10 +273,102 @@ function decodeTextBuffer(buf) {
 }
 
 /* ---------------- 窗口与对话框 ---------------- */
-ipcMain.handle('app:version', () => '2.9');
+ipcMain.handle('app:version', () => '2.10');
 ipcMain.on('ui:setBackground', (_event, color) => {
   const hex = typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color) ? color : null;
   if (hex && mainWindow && !mainWindow.isDestroyed()) mainWindow.setBackgroundColor(hex);
+});
+
+/* ---------------- 2.10 会话栏收放：原生窗口左侧收 / 放 ----------------
+   收起侧栏时窗口左边界右移、宽度减少与侧栏等宽，右边界不动，因此会话主区
+   在屏幕上的位置与宽度保持不变（不会放大、不会触发终端重排）；展开时反向还原。
+   最大化 / 全屏状态下先退出到同样覆盖范围的非最大化窗口再执行，展开时恢复。 */
+/* 由目标内容区反推原生窗口外框：最大化 / 全屏退出后系统边框宽度会变化，
+   用当前窗口实测的边框差值折算，保证会话主区宽度与收起前一致。 */
+function outerBoundsForContent(win, content) {
+  const o = win.getBounds();
+  const c = win.getContentBounds();
+  return {
+    x: content.x - (c.x - o.x),
+    y: content.y - (c.y - o.y),
+    width: content.width + Math.max(0, o.width - c.width),
+    height: content.height + Math.max(0, o.height - c.height)
+  };
+}
+async function applySidebarWindow(payload) {
+  const win = mainWindow;
+  if (!win || win.isDestroyed()) return null;
+  const collapsed = !!(payload && payload.collapsed);
+  const rawW = Number(payload && payload.width);
+  const width = Math.round(Number.isFinite(rawW) && rawW > 0 ? Math.min(420, Math.max(120, rawW)) : 212);
+  if (collapsed === sidebarCollapsed) return win.getBounds();
+
+  if (collapsed) {
+    const wasMaximized = win.isMaximized();
+    const wasFullScreen = win.isFullScreen();
+    const outerBefore = win.getBounds();
+    const contentBefore = win.getContentBounds();
+    // 侧栏收起后窗口变窄，临时降低最小宽度限制，避免 960px 下限把会话主区撑大
+    win.setMinimumSize(Math.max(520, MIN_WIN_WIDTH - width), MIN_WIN_HEIGHT);
+    if (wasFullScreen) { win.setFullScreen(false); await waitUntil(() => !win.isFullScreen()); }
+    if (wasMaximized) { win.unmaximize(); await waitUntil(() => !win.isMaximized()); }
+    let next;
+    if (wasMaximized || wasFullScreen) {
+      // 退出最大化 / 全屏后按内容区折算外框，主区宽度精确减去侧栏宽度，不因边框变化缩水
+      next = outerBoundsForContent(win, {
+        x: contentBefore.x + width,
+        y: contentBefore.y,
+        width: Math.max(520, contentBefore.width - width),
+        height: contentBefore.height
+      });
+    } else {
+      // 普通窗口：左边界右移侧栏宽度、宽度减少同样数值（右边界不动）
+      next = {
+        x: outerBefore.x + width,
+        y: outerBefore.y,
+        width: Math.max(520, outerBefore.width - width),
+        height: outerBefore.height
+      };
+    }
+    sidebarCollapseState = { width, wasMaximized, wasFullScreen, fullOuter: outerBefore, fullContent: contentBefore };
+    sidebarCollapsed = true;
+    win.setBounds(next);
+    await waitMs(30);
+    return win.getBounds();
+  }
+
+  const st = sidebarCollapseState || { width, wasMaximized: false, wasFullScreen: false, fullOuter: null, fullContent: null };
+  const w = st.width || width;
+  const cur = win.getBounds();
+  let next;
+  if (st.wasMaximized || st.wasFullScreen) {
+    // 恢复内容区再还原最大化 / 全屏（不能直接 setBounds 回外框，边框宽度不同会导致主区偏差）
+    next = st.fullContent
+      ? outerBoundsForContent(win, st.fullContent)
+      : (st.fullOuter || { x: cur.x - w, y: cur.y, width: cur.width + w, height: cur.height });
+  } else {
+    const wa = screen.getDisplayMatching(cur).workArea;
+    next = {
+      x: Math.max(wa.x, cur.x - w),
+      y: cur.y,
+      width: cur.width + w,
+      height: cur.height
+    };
+  }
+  win.setBounds(next);
+  win.setMinimumSize(MIN_WIN_WIDTH, MIN_WIN_HEIGHT);
+  await waitMs(30);
+  if (st.wasFullScreen) { win.setFullScreen(true); await waitUntil(() => win.isFullScreen()); }
+  else if (st.wasMaximized) { win.maximize(); await waitUntil(() => win.isMaximized()); }
+  sidebarCollapsed = false;
+  sidebarCollapseState = null;
+  return win.getBounds();
+}
+ipcMain.handle('ui:setSidebarCollapsed', (_event, payload) => {
+  // 串行化：快速连续点击收 / 放时按顺序执行，避免并发重复收放
+  const task = sidebarWindowQueue.then(() => applySidebarWindow(payload)).catch(() => null);
+  sidebarWindowQueue = task;
+  return task;
 });
 ipcMain.handle('app:outputDirs', () => ({
   root: OUTPUT_ROOT, exports: EXPORT_DIR, downloads: DOWNLOAD_DIR, reports: REPORT_DIR,

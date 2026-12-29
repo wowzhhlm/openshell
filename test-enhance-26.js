@@ -115,7 +115,9 @@ const css = read('src/styles.css');
 assert(css.includes('.cmd-popup'), '样式应包含候选菜单');
 assert(css.includes('.cmd-item.selected'), '样式应包含选中项高亮');
 assert(css.includes('.cmd-term'), '样式应包含候选命令文本');
-assert(!/\.cmd-desc\s*\{/.test(css) && !/\.cmd-tag\s*\{/.test(css), '2.9 起候选栏不再显示命令说明与所属系统');
+assert(/\.cmd-desc\s*\{/.test(css) && /row\.appendChild\(term\);[\s\S]*?cmd-desc/.test(renderer),
+  '2.10 起候选栏恢复显示命令简介说明');
+assert(!/\.cmd-tag\s*\{/.test(css) && !/\.cmd-tag\.oe/.test(css), '候选栏不再显示所属系统标签');
 
 const main = read('src/main.js');
 assert(/ipcMain\.handle\('app:version', \(\) => '2\.\d+'\)/.test(main), 'app:version 应为 2.x');

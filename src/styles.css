@@ -33,9 +33,10 @@
   --shadow: 0 8px 24px rgba(15, 23, 42, .12);
   --shadow-sm: 0 2px 8px rgba(15, 23, 42, .08);
   --scroll-thumb: #b8c0cb;
-  /* 命令补全浮层：半透明 + 背景模糊，避免遮挡终端内容 */
-  --cmp-bg: rgba(255, 255, 255, .78);
-  --cmp-sel: rgba(37, 99, 235, .14);
+  /* 命令补全浮层：带底色的半透明层（配合不透明度设置，避免同色端底下“看不出透明”） */
+  --cmp-bg: rgba(214, 223, 235, .78);
+  --cmp-sel: rgba(37, 99, 235, .16);
+  --cmp-desc: #4b5563;
 }
 
 body[data-theme="dark"] {
@@ -64,8 +65,9 @@ body[data-theme="dark"] {
   --shadow: 0 12px 32px rgba(0, 0, 0, .5);
   --shadow-sm: 0 4px 14px rgba(0, 0, 0, .4);
   --scroll-thumb: #4b535e;
-  --cmp-bg: rgba(28, 31, 36, .80);
-  --cmp-sel: rgba(90, 162, 255, .20);
+  --cmp-bg: rgba(58, 67, 80, .80);
+  --cmp-sel: rgba(90, 162, 255, .22);
+  --cmp-desc: #b9c1cc;
 }
 
 * { box-sizing: border-box; }
@@ -652,22 +654,24 @@ body.resizing, body.resizing * { user-select: none !important; -webkit-user-sele
    2.6 / 2.7 命令自动补全候选：半透明浮层（背景模糊，不遮挡终端内容）
    ========================================================================== */
 .cmd-popup {
-  position: absolute; z-index: 12; min-width: 0; max-width: min(420px, calc(100% - 12px));
+  position: absolute; z-index: 12; min-width: 0; max-width: min(480px, calc(100% - 12px));
   background: var(--cmp-bg);
-  -webkit-backdrop-filter: blur(8px) saturate(140%);
-  backdrop-filter: blur(8px) saturate(140%);
   border: 1px solid var(--border-strong); border-radius: 8px;
   box-shadow: var(--shadow); padding: 4px;
   font-family: var(--font-mono); color: var(--text); font-size: 12px;
   user-select: none; -webkit-user-select: none;
 }
 .cmd-popup.hidden { display: none; }
-/* 2.9：候选栏仅显示匹配命令本身（不显示命令说明与所属系统），随输入光标定位 */
+/* 2.10：候选栏显示匹配命令 + 命令简介（不显示所属系统）；浮层随输入光标定位 */
 .cmd-item { display: flex; align-items: baseline; gap: 10px; padding: 3px 9px; border-radius: 5px; cursor: pointer; }
 .cmd-item:hover { background: var(--hover); }
 .cmd-item.selected { background: var(--cmp-sel); box-shadow: inset 2px 0 0 var(--accent); }
-.cmd-term { color: var(--text); font-weight: 600; white-space: nowrap; }
+.cmd-term { flex: none; color: var(--text); font-weight: 600; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .cmd-hit { color: var(--accent-ink); font-weight: 700; }
+.cmd-desc {
+  flex: 1; min-width: 0; color: var(--cmp-desc); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-ui); font-size: 11.5px;
+}
 .cmd-foot {
   display: flex; justify-content: space-between; gap: 12px; padding: 4px 9px 2px; margin-top: 3px;
   border-top: 1px solid var(--border); color: var(--muted); font-size: 10.5px;

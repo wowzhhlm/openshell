@@ -18,6 +18,8 @@ const panes = [];
 let activePaneId = null;
 let paneSeq = 0;
 const MAX_PANES = 3;
+/* 2.10：侧栏收放需要同步收放原生窗口，过渡期间暂停自动 fit，避免中间尺寸触发终端重排 */
+let fitSuppressedUntil = 0;
 /* 2.8：标签拖拽分屏的拖拽源与当前落点提示 */
 let dragTabId = null;
 let dropHint = null;
@@ -1468,7 +1470,7 @@ async function connectIntoTab(tab, session, protocol) {
     term.writeln(`${cyan}◆ 第 ${tab.attempts} 次连接尝试${reset} ${dim}${new Date().toLocaleTimeString()}${reset}`);
     term.writeln('\x1b[90m────────────────────────────────────────\x1b[0m');
   } else {
-    let ver = '2.9';
+    let ver = '2.10';
     try { ver = await api.appVersion(); } catch (_) {}
     term.writeln(`${cyan}OpenShell ${ver}${reset} · ${protocol.toUpperCase()}`);
     term.writeln('Copyright (c) 2026 OpenShell contributors. All rights reserved.');
@@ -1932,7 +1934,9 @@ function updateCmpMenu(percent) {
 function applyCmpOpacity(theme, pref) {
   const percent = cmpOpacityPercent({ cmpOpacity: pref }, theme);
   const a = Math.round(percent) / 100;
-  const rgb = normalizeTheme(theme) === 'dark' ? '28, 31, 36' : '255, 255, 255';
+  // 2.10：浮层底色使用带色相的底（与终端白 / 黑底区分），不透明度百分比才会肉眼可见；
+  // 原先用与终端同色的白 / 黑，透出来仍是白 / 黑，看起来“不透明度不生效”。
+  const rgb = normalizeTheme(theme) === 'dark' ? '58, 67, 80' : '214, 223, 235';
   // 覆盖 CSS 变量 --cmp-bg（内联优先级高于主题样式表），补全浮层随设置变透明 / 不透明
   document.body.style.setProperty('--cmp-bg', 'rgba(' + rgb + ', ' + a + ')');
   updateCmpMenu(percent);
@@ -1964,32 +1968,54 @@ function applyPrefs() {
   applyCmpOpacity(theme, p.cmpOpacity);
 }
 
-/* ---------------- 2.9：专注模式，左侧会话栏整栏收起 ---------------- */
-function applySidebar() {
+/* ---------------- 2.10：专注模式——会话栏向左收起，原生窗口同步从左侧收放，会话主区宽度不变 ---------------- */
+let sidebarWidthCache = 212;
+function measureSidebarWidth() {
+  const side = document.querySelector('.sidebar');
+  if (side) {
+    const w = Math.round(side.getBoundingClientRect().width);
+    if (w > 0) sidebarWidthCache = w;
+  }
+  return sidebarWidthCache;
+}
+async function applySidebar() {
   const hidden = !!getPrefs().sidebarHidden;
   const app = document.querySelector('.app');
-  if (app) app.classList.toggle('sidebar-hidden', hidden);
+  if (!app) return;
   const handle = $('sidebar-handle');
+  const width = measureSidebarWidth();
+  // 1) 先让主进程收 / 放原生窗口（折叠时左边界右移、展开时左边界左移），
+  //    使会话主区在屏幕上的位置与宽度保持不变，终端不因侧栏开合而重排。
+  fitSuppressedUntil = Date.now() + 360;
+  if (api && typeof api.setSidebarCollapsed === 'function') {
+    // 主进程收放失败时仍继续切换侧栏（退化为侧栏隐藏后主区占满，不影响可用性）
+    try { await api.setSidebarCollapsed(hidden, width); } catch (_) {}
+  }
+  // 2) 再切换侧栏显示：隐藏侧栏减少的 212px 正好由收窄的原生窗口抵消，主区宽度前后一致。
+  app.classList.toggle('sidebar-hidden', hidden);
   if (handle) handle.title = (hidden ? '点击显示会话栏' : '点击隐藏会话栏');
-  // 2.9：侧栏收起后会话窗口向左扩展占满原侧栏区域（不再保留空白占位），
-  // 所有可见终端需要按新宽度重新适配行列；若补全菜单正打开，同步重新定位到输入光标。
-  if (typeof refitAllVisible === 'function') refitAllVisible();
-  setTimeout(() => {
-    tabs.forEach((t) => {
-      if (typeof isTabVisible !== 'function' || !isTabVisible(t)) return;
-      try { t.fit.fit(); } catch (_) {}
-      if (t.cmp && t.cmp.active && t.cmpEl && !t.cmpEl.classList.contains('hidden')) {
-        try { positionCmdPopup(t); } catch (_) {}
-      }
-    });
-  }, 220);
+  // 3) 几何最终应与收起前一致；若窗口受屏幕 / 最小尺寸限制略有差异，再校正一次行列。
+  const settle = () => {
+    if (typeof refitAllVisible === 'function') refitAllVisible();
+    setTimeout(() => {
+      tabs.forEach((t) => {
+        if (typeof isTabVisible === 'function' && !isTabVisible(t)) return;
+        try { t.fit.fit(); } catch (_) {}
+        if (t.cmp && t.cmp.active && t.cmpEl && !t.cmpEl.classList.contains('hidden')) {
+          try { positionCmdPopup(t); } catch (_) {}
+        }
+      });
+    }, 90);
+  };
+  settle();
+  setTimeout(settle, 240);
 }
 function toggleSidebar() {
   const p = getPrefs();
   p.sidebarHidden = !p.sidebarHidden;
   saveJSON(PREFS_KEY, p);
   applySidebar();
-  status(p.sidebarHidden ? '已隐藏会话栏，Ctrl+Alt+B 可恢复' : '已显示会话栏');
+  status(p.sidebarHidden ? '已收起会话栏（窗口同步收起），Ctrl+Alt+B 可恢复' : '已显示会话栏');
 }
 
 function openSettings() {
@@ -2698,7 +2724,7 @@ const menuActions = {
   'font-larger': () => { const p = getPrefs(); p.fontSize = Math.min(24, (p.fontSize || 14) + 1); saveJSON(PREFS_KEY, p); applyPrefs(); },
   'font-smaller': () => { const p = getPrefs(); p.fontSize = Math.max(10, (p.fontSize || 14) - 1); saveJSON(PREFS_KEY, p); applyPrefs(); },
   'about': async () => {
-    let ver = '2.9';
+    let ver = '2.10';
     try { ver = await api.appVersion(); } catch (_) {}
     const mode = outputPaths.portable ? '免安装模式（数据随程序目录）' : '标准模式';
     alert(`openshell ${ver}\n开源 · 多协议 · 无注册 · 无有效期\n\n运行模式：${mode}\n默认输出目录：\n${outputPaths.root}\n\n许可证：MIT`);
@@ -3596,8 +3622,14 @@ function renderCmdPopup(tab) {
     hit.textContent = c.cmd.slice(0, base.length);
     term.appendChild(hit);
     term.appendChild(document.createTextNode(c.cmd.slice(base.length)));
-    // 2.9：仅显示匹配命令本身（不显示命令说明与所属系统）
+    // 2.10：候选项显示匹配命令 + 命令简介说明（仍不显示所属系统）
     row.appendChild(term);
+    if (c.desc) {
+      const desc = document.createElement('span');
+      desc.className = 'cmd-desc';
+      desc.textContent = c.desc;
+      row.appendChild(desc);
+    }
     el.appendChild(row);
   });
   const foot = document.createElement('div');
@@ -3719,6 +3751,8 @@ function initTerminalTools() {
 }
 
 window.addEventListener('resize', () => {
+  // 侧栏收放导致的原生窗口尺寸过渡由 applySidebar 自己收尾 fit，避免使用中间尺寸重排终端
+  if (Date.now() < fitSuppressedUntil) return;
   tabs.forEach((t) => { try { t.fit.fit(); } catch {} });
 });
 
@@ -3732,7 +3766,7 @@ if (!api || !Fmt || !Terminal || !FitAddon || !TTools || !window.CommandDict) {
         outputPaths = d;
         if ($('be-dir') && !$('be-dir').value) $('be-dir').value = d.exports;
         const sr = $('status-right');
-        if (sr) sr.textContent = 'openshell 2.9 · MIT · ' + (d.portable ? '免安装模式 · 数据目录 ' + d.root : '输出目录 ' + d.root);
+        if (sr) sr.textContent = 'openshell 2.10 · MIT · ' + (d.portable ? '免安装模式 · 数据目录 ' + d.root : '输出目录 ' + d.root);
       }
     }).catch(() => {});
   }

@@ -22,7 +22,8 @@ assert(/\.app\.sidebar-hidden \.sidebar-handle span \{ transform: translate\(-50
 const applySidebarBody = js.slice(js.indexOf('function applySidebar()'), js.indexOf('function toggleSidebar()'));
 assert(applySidebarBody.length > 0 && /refitAllVisible\(\)/.test(applySidebarBody) && /t\.fit\.fit\(\)/.test(applySidebarBody),
   '隐藏 / 显示侧栏后应重新适配可见终端，使其占满收回的空间（2.9）');
-assert(/if \(app\) app\.classList\.toggle\('sidebar-hidden', hidden\);/.test(applySidebarBody), 'applySidebar 仍切换 sidebar-hidden 类');
+assert(/app\.classList\.toggle\('sidebar-hidden', hidden\);/.test(applySidebarBody), 'applySidebar 仍切换 sidebar-hidden 类');
+assert(/api\.setSidebarCollapsed\(hidden, width\)/.test(applySidebarBody), '2.10 起 applySidebar 还需同步收放原生窗口，保持主区宽度不变');
 
 /* ---------- 2. 拖动会话标签自由分栏 ---------- */
 assert(/tabEl\.draggable = true;/.test(js), '标签应可拖动');
@@ -77,15 +78,15 @@ assert(/\$\('s-cmp-opacity'\)\.addEventListener\('input'[\s\S]*?setCmpOpacity\(e
   '设置滑块拖动时应即时应用并持久化不透明度（2.9 修正：不必等保存才生效）');
 assert(/sel\.addEventListener\('change', \(\) => \{\s*const v = setCmpOpacity\(sel\.value\);/.test(js),
   '视图下拉选择百分比后应立即生效');
-assert(/--cmp-bg: rgba\(255, 255, 255, \.\d+\);/.test(css) && /--cmp-bg: rgba\(28, 31, 36, \.\d+\);/.test(css),
-  'CSS 仍提供浅色 / 深色默认半透明值（未设置时生效）');
-assert(/\.cmd-popup \{[\s\S]*?background: var\(--cmp-bg\);[\s\S]*?backdrop-filter: blur\(8px\) saturate\(140%\);/.test(css),
-  '补全浮层继续使用半透明变量与背景模糊');
+assert(/--cmp-bg: rgba\(214, 223, 235, \.\d+\);/.test(css) && /--cmp-bg: rgba\(58, 67, 80, \.\d+\);/.test(css),
+  'CSS 仍提供浅色 / 深色默认半透明值（带底色，与终端底色区分）');
+assert(/\.cmd-popup \{[\s\S]*?background: var\(--cmp-bg\);/.test(css) && !/backdrop-filter: blur\(/.test(css.slice(css.indexOf('.cmd-popup {'), css.indexOf('.cmd-popup.hidden'))),
+  '补全浮层使用半透明变量且不使用背景模糊（2.10）');
 
 /* ---------- 4. 版本 ---------- */
-assert.strictEqual(pkg.version, '2.9.0', 'package.json 版本应为 2.9.0');
-assert(/<title>openshell 2\.9/.test(html), '页面标题应为 2.9');
-assert(/title: 'openshell 2\.9 - /.test(main) && /ipcMain\.handle\('app:version', \(\) => '2\.9'\)/.test(main), '主进程标题与版本应为 2.9');
-assert(/let ver = '2\.9';/.test(js) && /openshell 2\.9 · MIT · /.test(js), '渲染层版本应为 2.9');
+assert(/^2\.\d+\.\d+$/.test(pkg.version), 'package.json 版本应为 2.x.y');
+assert(/<title>openshell 2\.\d+/.test(html), '页面标题应为 2.x');
+assert(/title: 'openshell 2\.\d+ - /.test(main) && /ipcMain\.handle\('app:version', \(\) => '2\.\d+'\)/.test(main), '主进程标题与版本应为 2.x');
+assert(/let ver = '2\.\d+';/.test(js) && /openshell 2\.\d+ · MIT · /.test(js), '渲染层版本应为 2.x');
 
-console.log('ENHANCE_28_ALL_PASS — 侧栏整栏收起、拖动标签自由分栏、补全候选栏不透明度下拉 / 即时生效回归通过');
+console.log('ENHANCE_28_ALL_PASS — 侧栏收放、拖动标签自由分栏、补全候选栏不透明度可调回归通过');
