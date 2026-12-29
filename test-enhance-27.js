@@ -40,7 +40,7 @@ assert(/<select id="s-theme">\s*<option value="light">/.test(html) && /<option v
 /* ---------- 2. 左侧会话栏隐藏（既有能力保留，不新增菜单项） ---------- */
 assert(/id="sidebar-handle"/.test(html), '分界线按钮应保留');
 assert(!/data-action="toggle-sidebar"/.test(html), '不应把侧栏开关塞进视图菜单（沿用分界线按钮）');
-assert(/\.app\.sidebar-hidden \.sidebar \{ display: none; \}/.test(css), '隐藏侧栏样式应保留');
+assert(/\.app\.sidebar-hidden \.sidebar \{ clip-path: inset\(0 0 0 100%\); pointer-events: none; \}/.test(css), '隐藏侧栏应向会话窗口收缩并保持占位（2.8）');
 assert(/function applySidebar\(\)/.test(js) && /function toggleSidebar\(\)/.test(js) && /bind\('sidebar-handle', toggleSidebar\)/.test(js),
   '侧栏隐藏 / 显示逻辑应保留');
 
@@ -58,7 +58,7 @@ assert(!/\.cmd-popup \{[^}]*background: var\(--panel\);/.test(css), '补全浮�
 assert(/const panes = \[\];/.test(js) && /const MAX_PANES = 3;/.test(js), '应维护窗格列表并限制最多 3 栏');
 [
   'function paneById(id)', 'function activePane()', 'function isSplit()', 'function isTabVisible(tab)',
-  'function updatePaneChrome()', 'function createPane(tabId)', 'function initPanes()',
+  'function updatePaneChrome()', 'function createPane(pos)', 'function initPanes()',
   'function detachTabFromPane(tab)', 'function assignTabToPane(tab, pane)',
   'function focusPane(paneId, fromPointer)', 'function addPane(opts)', 'function closePane(paneId)',
   'function toggleSplit()', 'function openTabInSplit(tabId)', 'function refitAllVisible()'
@@ -103,9 +103,9 @@ const emoji = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 assert(!emoji.test(html), '页面文案不应残留装饰性 emoji');
 assert(!emoji.test(js.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')), '渲染层界面文案不应残留装饰性 emoji');
 
-assert.strictEqual(pkg.version, '2.7.0', 'package.json 版本应为 2.7.0');
-assert(/<title>openshell 2\.7/.test(html), '页面标题应为 2.7');
-assert(/title: 'openshell 2\.7 - /.test(main) && /ipcMain\.handle\('app:version', \(\) => '2\.7'\)/.test(main), '主进程标题与版本应为 2.7');
+assert.strictEqual(pkg.version, '2.8.0', 'package.json 版本应为 2.8.0');
+assert(/<title>openshell 2\.8/.test(html), '页面标题应为 2.8');
+assert(/title: 'openshell 2\.8 - /.test(main) && /ipcMain\.handle\('app:version', \(\) => '2\.8'\)/.test(main), '主进程标题与版本应为 2.8');
 assert(/window\.addEventListener\('resize', \(\) => \{\s*tabs\.forEach\(\(t\) => \{ try \{ t\.fit\.fit\(\); \} catch \{\} \}\);\s*\}\);/.test(js), '窗口缩放仍应重新 fit 所有终端');
 
 console.log('ENHANCE_27_ALL_PASS — 纸白/石墨主题、半透明补全、侧栏隐藏、多栏分屏回归通过');

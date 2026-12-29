@@ -18,6 +18,9 @@ const panes = [];
 let activePaneId = null;
 let paneSeq = 0;
 const MAX_PANES = 3;
+/* 2.8：标签拖拽分屏的拖拽源与当前落点提示 */
+let dragTabId = null;
+let dropHint = null;
 let tabSeq = 0;
 let editingSessionId = null;
 let selectedSftpRow = null;
@@ -801,7 +804,13 @@ function updatePaneChrome() {
   }
   refreshEmptyState();
 }
-function createPane(tabId) {
+/* 清除标签拖拽的所有落点提示（目标标签高亮 + 窗格左 / 右 / 中间提示） */
+function clearDropHints() {
+  document.querySelectorAll('#tabbar .tab.drop-target').forEach((el) => el.classList.remove('drop-target'));
+  panes.forEach((p) => p.el.classList.remove('drop-left', 'drop-right', 'drop-swap'));
+}
+/* pos 可选：{ after: pane } 或 { before: pane }，把新窗格插到指定窗格旁边；默认追加到最右 */
+function createPane(pos) {
   const id = 'pane-' + (++paneSeq);
   const el = document.createElement('section');
   el.className = 'pane';
@@ -833,21 +842,59 @@ function createPane(tabId) {
   body.className = 'pane-body';
   const empty = document.createElement('div');
   empty.className = 'pane-empty';
-  empty.textContent = '空分屏：双击左侧会话，或点击标签页在此窗格打开终端';
+  empty.textContent = '空分屏：双击左侧会话，或把标签拖到此窗格 / 点击标签页在此窗格打开终端';
   body.appendChild(empty);
   el.append(head, body);
   // 点哪个窗格就聚焦哪个窗格；空窗格也可成为下一次打开会话的落点
   el.addEventListener('mousedown', () => {
     if (activePaneId !== id) focusPane(id, true);
   });
-  $('terminal-host').appendChild(el);
-  const pane = { id, el, head, body, empty, title, meta, dot, splitBtn, closeBtn, tabId: tabId || null };
-  panes.push(pane);
+  const host = $('terminal-host');
+  const ref = (pos && (pos.after || pos.before)) || null;
+  if (ref) {
+    if (pos.before) host.insertBefore(el, ref.el);
+    else host.insertBefore(el, ref.el.nextSibling);
+  } else host.appendChild(el);
+  const pane = { id, el, head, body, empty, title, meta, dot, splitBtn, closeBtn, tabId: null };
+  if (ref) {
+    const idx = panes.indexOf(ref);
+    panes.splice(idx + (pos.after ? 1 : 0), 0, pane);
+  } else panes.push(pane);
   if (activePaneId == null) activePaneId = id;
+  // 2.8：标签拖到窗格上——左 / 右边缘在此侧分栏，中间在此窗格显示
+  el.addEventListener('dragover', (e) => {
+    if (!dragTabId) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    const r = el.getBoundingClientRect();
+    const rel = (e.clientX - r.left) / Math.max(1, r.width);
+    const zone = rel < 0.28 ? 'left' : (rel > 0.72 ? 'right' : 'swap');
+    if (dropHint && dropHint.paneId === id && dropHint.zone === zone) return;
+    clearDropHints();
+    dropHint = { paneId: id, zone };
+    el.classList.add('drop-' + zone);
+  });
+  el.addEventListener('dragleave', (e) => {
+    if (!dragTabId) return;
+    if (e.relatedTarget && el.contains(e.relatedTarget)) return;
+    el.classList.remove('drop-left', 'drop-right', 'drop-swap');
+    if (dropHint && dropHint.paneId === id) dropHint = null;
+  });
+  el.addEventListener('drop', (e) => {
+    if (!dragTabId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const from = dragTabId;
+    const hint = dropHint && dropHint.paneId === id ? dropHint : null;
+    const zone = hint ? hint.zone : 'swap';
+    clearDropHints();
+    dropHint = null;
+    placeTabOnPane(from, id, zone);
+  });
   return pane;
 }
 function initPanes() {
-  if (!panes.length) createPane(null);
+  if (!panes.length) createPane();
   if (!activePaneId && panes[0]) activePaneId = panes[0].id;
   updatePaneChrome();
 }
@@ -907,7 +954,7 @@ function addPane(opts) {
   }
   const hidden = [...tabs.values()].filter((t) => !t.paneId);
   const fillTab = o.fill === false ? null : (hidden[hidden.length - 1] || null);
-  const pane = createPane(null);
+  const pane = createPane();
   if (fillTab) {
     assignTabToPane(fillTab, pane);
     activateTab(fillTab.id);
@@ -988,6 +1035,105 @@ function openTabInSplit(tabId) {
   status('已在分屏中打开：' + (tab.name || tabId));
 }
 
+/* ---------------- 2.8 拖动会话标签自由分栏 ----------------
+   拖动标签的落点规则：
+   - 拖到另一个标签上        → 两个会话并排分栏；
+   - 拖到窗格左 / 右边缘     → 在该窗格左 / 右侧分栏（标签已显示则把其所在窗格移到该侧）；
+   - 拖到窗格中间（标题条）  → 在该窗格显示（两个已分屏窗格互拖则交换会话）。
+   已达 3 栏上限时，落在边缘会替换该方向上相邻窗格的会话，原标签与连接仍保留在标签栏。 */
+function placePaneBeside(pane, refPane, side) {
+  if (!pane || !refPane || pane === refPane) return false;
+  const from = panes.indexOf(pane);
+  if (from < 0) return false;
+  panes.splice(from, 1);
+  const at = panes.indexOf(refPane) + (side === 'right' ? 1 : 0);
+  panes.splice(at, 0, pane);
+  const host = $('terminal-host');
+  if (side === 'right') host.insertBefore(pane.el, refPane.el.nextSibling);
+  else host.insertBefore(pane.el, refPane.el);
+  return true;
+}
+function swapPaneTabs(p1, p2) {
+  if (!p1 || !p2 || p1 === p2) return;
+  const t1 = p1.tabId ? tabs.get(p1.tabId) : null;
+  const t2 = p2.tabId ? tabs.get(p2.tabId) : null;
+  if (t1) detachTabFromPane(t1);
+  if (t2) detachTabFromPane(t2);
+  if (t2) assignTabToPane(t2, p1);
+  if (t1) assignTabToPane(t1, p2);
+}
+function placeTabOnPane(tabId, refPaneId, side) {
+  const tab = tabs.get(tabId);
+  const refPane = paneById(refPaneId);
+  if (!tab || !refPane) return false;
+  const srcPane = tab.paneId ? paneById(tab.paneId) : null;
+  if (side === 'swap') {
+    if (srcPane === refPane) { focusPane(refPane.id, false); return false; }
+    if (srcPane) swapPaneTabs(srcPane, refPane);
+    else assignTabToPane(tab, refPane);
+    activateTab(tabId, { focus: false });
+    status((srcPane ? '已交换两个窗格的会话：' : '已在窗格中显示：') + (tab.name || '标签'));
+    return true;
+  }
+  if (srcPane === refPane) return false; // 已在该窗格中，无需分栏
+  if (srcPane) {
+    // 拖的是已在某窗格显示的标签：把该窗格整体挪到目标窗格左 / 右侧
+    placePaneBeside(srcPane, refPane, side);
+    activateTab(tabId);
+    status((tab.name || '标签') + ' 已移到' + (side === 'left' ? '左' : '右') + '侧');
+    return true;
+  }
+  if (panes.length >= MAX_PANES) {
+    const idx = panes.indexOf(refPane);
+    const neighbor = side === 'right' ? (panes[idx + 1] || panes[idx - 1]) : (panes[idx - 1] || panes[idx + 1]);
+    if (!neighbor) { status('最多支持 ' + MAX_PANES + ' 栏分屏'); return false; }
+    activateTab(tabId, { paneId: neighbor.id });
+    status('已满 ' + MAX_PANES + ' 栏：' + (tab.name || '标签') + ' 替换了相邻窗格的会话（原会话保留在标签栏）');
+    return true;
+  }
+  const pane = createPane(side === 'left' ? { before: refPane } : { after: refPane });
+  assignTabToPane(tab, pane);
+  activateTab(tabId, { paneId: pane.id });
+  status('已分栏：' + (tab.name || '标签') + ' 放在' + (side === 'left' ? '左' : '右') + '侧（共 ' + panes.length + ' 栏）');
+  return true;
+}
+/* 把标签拖到另一个标签上：两个标签并排分栏 */
+function mergeTabsToSplit(dragId, targetId) {
+  if (!dragId || !targetId || dragId === targetId) return false;
+  const drag = tabs.get(dragId), target = tabs.get(targetId);
+  if (!drag || !target) return false;
+  const dragPane = drag.paneId ? paneById(drag.paneId) : null;
+  const targetPane = target.paneId ? paneById(target.paneId) : null;
+  if (dragPane && targetPane) {
+    if (dragPane === targetPane) return false;
+    activateTab(targetId);
+    status('这两个会话已在分屏中显示');
+    return true;
+  }
+  // 锚点窗格：保留一个已显示的标签，把另一个尚未显示的标签放到它右侧的新窗格
+  let anchor = null, hiddenTab = null;
+  if (dragPane) { anchor = dragPane; hiddenTab = target; }
+  else if (targetPane) { anchor = targetPane; hiddenTab = drag; }
+  else {
+    anchor = activePane() || panes[0];
+    if (!anchor) return false;
+    assignTabToPane(target, anchor);
+    hiddenTab = drag;
+  }
+  let dest = null;
+  if (panes.length >= MAX_PANES) {
+    const idx = panes.indexOf(anchor);
+    dest = panes[idx + 1] || panes[idx - 1] || null;
+    if (!dest) { status('最多支持 ' + MAX_PANES + ' 栏分屏'); return false; }
+  } else {
+    dest = createPane({ after: anchor });
+  }
+  assignTabToPane(hiddenTab, dest);
+  activateTab(hiddenTab.id, { paneId: dest.id });
+  status('已分栏：' + (drag.name || '标签') + ' 与 ' + (target.name || '标签') + '（共 ' + panes.length + ' 栏）');
+  return true;
+}
+
 function createTab(name, type = 'ssh', opts) {
   const id = `tab-${++tabSeq}`;
   // 2.6：命令自动补全状态。cmdLine 为用户在当前命令行输入的内容（按按键回放，不读取屏幕）；
@@ -1025,6 +1171,41 @@ function createTab(name, type = 'ssh', opts) {
     if (copyBtn) copyBtn.style.opacity = hasSel ? '1' : '0.5';
     showTermMenu(e.clientX, e.clientY);
   });
+  // 2.8：标签可拖动——拖到另一个标签上并排分栏，拖到窗格左 / 右边缘在对应侧分栏
+  tabEl.draggable = true;
+  tabEl.addEventListener('dragstart', (e) => {
+    dragTabId = id;
+    clearDropHints();
+    dropHint = null;
+    if (e.dataTransfer) {
+      try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); } catch (_) {}
+    }
+    // 延后加拖拽态，避免拖动时生成的半透明缩略图跟着变淡
+    setTimeout(() => { if (dragTabId === id) tabEl.classList.add('dragging'); }, 0);
+  });
+  tabEl.addEventListener('dragend', () => {
+    dragTabId = null;
+    tabEl.classList.remove('dragging');
+    clearDropHints();
+    dropHint = null;
+  });
+  tabEl.addEventListener('dragover', (e) => {
+    const from = dragTabId || (e.dataTransfer && e.dataTransfer.getData('text/plain'));
+    if (!from || from === id || !tabs.has(from)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    tabEl.classList.add('drop-target');
+  });
+  tabEl.addEventListener('dragleave', () => tabEl.classList.remove('drop-target'));
+  tabEl.addEventListener('drop', (e) => {
+    const from = dragTabId || (e.dataTransfer && e.dataTransfer.getData('text/plain'));
+    if (!from || from === id || !tabs.has(from)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    tabEl.classList.remove('drop-target');
+    dragTabId = null;
+    mergeTabsToSplit(from, id);
+  });
   $('tabbar').appendChild(tabEl);
   tab.el = tabEl;
 
@@ -1050,7 +1231,7 @@ function activateTab(id, opts) {
   const o = opts || {};
   // 2.7 分屏：标签已在某窗格中则聚焦该窗格；否则放入指定窗格或当前窗格（替换原标签）
   let pane = o.paneId ? paneById(o.paneId) : (cur.paneId ? paneById(cur.paneId) : (activePane() || panes[0]));
-  if (!pane) pane = createPane(null);
+  if (!pane) pane = createPane();
   if (cur.paneId !== pane.id) assignTabToPane(cur, pane);
   activePaneId = pane.id;
   activeTabId = id;
@@ -1281,7 +1462,7 @@ async function connectIntoTab(tab, session, protocol) {
     term.writeln(`${cyan}◆ 第 ${tab.attempts} 次连接尝试${reset} ${dim}${new Date().toLocaleTimeString()}${reset}`);
     term.writeln('\x1b[90m────────────────────────────────────────\x1b[0m');
   } else {
-    let ver = '2.7';
+    let ver = '2.8';
     try { ver = await api.appVersion(); } catch (_) {}
     term.writeln(`${cyan}OpenShell ${ver}${reset} · ${protocol.toUpperCase()}`);
     term.writeln('Copyright (c) 2026 OpenShell contributors. All rights reserved.');
@@ -1706,6 +1887,44 @@ function updateThemeMenu(theme) {
   if (l) l.classList.toggle('active', theme === 'light');
   if (d) d.classList.toggle('active', theme === 'dark');
 }
+/* ---------------- 2.8：命令补全候选栏不透明度（视图菜单 / 设置可调，30%–100%） ---------------- */
+const CMP_OPACITY_PRESETS = [78, 90, 100, 60, 45, 30];
+function clampCmpOpacity(v) {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.min(100, Math.max(30, n)) : 78;
+}
+function cmpOpacityPercent(p, theme) {
+  if (p && typeof p.cmpOpacity === 'number' && Number.isFinite(p.cmpOpacity)) return clampCmpOpacity(p.cmpOpacity);
+  return normalizeTheme(theme) === 'dark' ? 80 : 78;
+}
+function updateCmpMenu(percent) {
+  const mi = $('mi-cmp-opacity');
+  if (mi) mi.textContent = '补全候选栏不透明度：' + percent + '%（点击切换）';
+}
+function applyCmpOpacity(theme, pref) {
+  const percent = cmpOpacityPercent({ cmpOpacity: pref }, theme);
+  const a = Math.round(percent) / 100;
+  const rgb = normalizeTheme(theme) === 'dark' ? '28, 31, 36' : '255, 255, 255';
+  // 覆盖 CSS 变量 --cmp-bg（内联优先级高于主题样式表），补全浮层随设置变透明 / 不透明
+  document.body.style.setProperty('--cmp-bg', 'rgba(' + rgb + ', ' + a + ')');
+  updateCmpMenu(percent);
+}
+function setCmpOpacity(percent) {
+  const p = getPrefs();
+  const val = clampCmpOpacity(percent);
+  p.cmpOpacity = val;
+  saveJSON(PREFS_KEY, p);
+  applyCmpOpacity(normalizeTheme(p.theme), val);
+  return val;
+}
+function cycleCmpOpacity() {
+  const p = getPrefs();
+  const cur = cmpOpacityPercent(p, p.theme);
+  const idx = CMP_OPACITY_PRESETS.indexOf(cur);
+  const next = CMP_OPACITY_PRESETS[(idx + 1) % CMP_OPACITY_PRESETS.length];
+  setCmpOpacity(next);
+  status('补全候选栏不透明度：' + next + '%（可在「视图」菜单或设置中调整）');
+}
 function applyPrefs() {
   const p = getPrefs();
   const theme = normalizeTheme(p.theme);
@@ -1719,17 +1938,18 @@ function applyPrefs() {
     setTimeout(() => { try { t.fit.fit(); } catch {} }, 10);
   });
   updateThemeMenu(theme);
+  applyCmpOpacity(theme, p.cmpOpacity);
 }
 
-/* ---------------- 专注模式：左侧会话栏折叠 ---------------- */
+/* ---------------- 专注模式：左侧会话栏向会话窗口收缩 ---------------- */
 function applySidebar() {
   const hidden = !!getPrefs().sidebarHidden;
   const app = document.querySelector('.app');
   if (app) app.classList.toggle('sidebar-hidden', hidden);
   const handle = $('sidebar-handle');
   if (handle) handle.title = (hidden ? '点击显示会话栏' : '点击隐藏会话栏');
-  // 宽度变化后重新计算终端行列，避免右侧留白或末行溢出
-  setTimeout(() => { tabs.forEach((t) => { try { t.fit.fit(); } catch {} }); }, 60);
+  // 2.8：隐藏时侧栏以右边缘为锚点向会话窗口收缩（clip-path），会话窗口位置与宽度不变，
+  // 终端无需重新 fit，也不会因列数变化导致内容重排。
 }
 function toggleSidebar() {
   const p = getPrefs();
@@ -1747,6 +1967,9 @@ function openSettings() {
   if ($('s-copyonselect')) $('s-copyonselect').checked = !!p.copyOnSelect;
   if ($('s-logdefault')) $('s-logdefault').checked = !!p.loggingDefault;
   if ($('s-autocomplete')) $('s-autocomplete').checked = p.autocomplete !== false;
+  const cmpPct = cmpOpacityPercent(p, p.theme);
+  if ($('s-cmp-opacity')) $('s-cmp-opacity').value = cmpPct;
+  if ($('s-cmp-opacity-val')) $('s-cmp-opacity-val').textContent = cmpPct + '%';
   if ($('s-highlights')) $('s-highlights').value = typeof p.highlightsText === 'string' ? p.highlightsText : '';
   if ($('s-triggers')) $('s-triggers').value = typeof p.triggersText === 'string' ? p.triggersText : '';
   if ($('s-authprofiles')) $('s-authprofiles').value = typeof p.authProfilesText === 'string' ? p.authProfilesText : '';
@@ -2439,10 +2662,11 @@ const menuActions = {
   'theme-dark': () => setThemeAndSave('dark'),
   'theme-light': () => setThemeAndSave('light'),
   'toggle-split': () => toggleSplit(),
+  'cmp-opacity': () => cycleCmpOpacity(),
   'font-larger': () => { const p = getPrefs(); p.fontSize = Math.min(24, (p.fontSize || 14) + 1); saveJSON(PREFS_KEY, p); applyPrefs(); },
   'font-smaller': () => { const p = getPrefs(); p.fontSize = Math.max(10, (p.fontSize || 14) - 1); saveJSON(PREFS_KEY, p); applyPrefs(); },
   'about': async () => {
-    let ver = '2.7';
+    let ver = '2.8';
     try { ver = await api.appVersion(); } catch (_) {}
     const mode = outputPaths.portable ? '免安装模式（数据随程序目录）' : '标准模式';
     alert(`openshell ${ver}\n开源 · 多协议 · 无注册 · 无有效期\n\n运行模式：${mode}\n默认输出目录：\n${outputPaths.root}\n\n许可证：MIT`);
@@ -2480,6 +2704,10 @@ document.addEventListener('keydown', (e) => {
   toggleSidebar();
 });
 bind('btn-settings', openSettings);
+if ($('s-cmp-opacity')) $('s-cmp-opacity').addEventListener('input', (e) => {
+  const v = clampCmpOpacity(e.target.value);
+  if ($('s-cmp-opacity-val')) $('s-cmp-opacity-val').textContent = v + '%';
+});
 $('btn-settings-save').onclick = () => {
   // 以现有偏好为基底合并，避免新增字段（高亮集 / 快速命令 / 同步输入 / 侧栏状态）被覆盖丢失
   const prev = getPrefs();
@@ -2491,6 +2719,7 @@ $('btn-settings-save').onclick = () => {
     copyOnSelect: $('s-copyonselect') ? $('s-copyonselect').checked : false,
     loggingDefault: $('s-logdefault') ? $('s-logdefault').checked : false,
     autocomplete: $('s-autocomplete') ? $('s-autocomplete').checked : (prev.autocomplete !== false),
+    cmpOpacity: $('s-cmp-opacity') ? clampCmpOpacity($('s-cmp-opacity').value) : prev.cmpOpacity,
     highlightsText: $('s-highlights') ? $('s-highlights').value : (prev.highlightsText || ''),
     triggersText: $('s-triggers') ? $('s-triggers').value : (prev.triggersText || ''),
     authProfilesText: $('s-authprofiles') ? $('s-authprofiles').value : (prev.authProfilesText || ''),
@@ -3449,7 +3678,7 @@ if (!api || !Fmt || !Terminal || !FitAddon || !TTools || !window.CommandDict) {
         outputPaths = d;
         if ($('be-dir') && !$('be-dir').value) $('be-dir').value = d.exports;
         const sr = $('status-right');
-        if (sr) sr.textContent = 'openshell 2.7 · MIT · ' + (d.portable ? '免安装模式 · 数据目录 ' + d.root : '输出目录 ' + d.root);
+        if (sr) sr.textContent = 'openshell 2.8 · MIT · ' + (d.portable ? '免安装模式 · 数据目录 ' + d.root : '输出目录 ' + d.root);
       }
     }).catch(() => {});
   }

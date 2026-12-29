@@ -161,14 +161,17 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 /* ==========================================================================
    主体：会话栏 / 分界线 / 主工作区
    ========================================================================== */
-.body { flex: 1; display: flex; min-height: 0; }
+.body { flex: 1; display: flex; min-height: 0; background: var(--bg); }
 .sidebar {
   width: 212px; flex: 0 0 212px; background: var(--panel-2);
   border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0;
+  /* 2.8：隐藏会话栏时，会话栏保持占位并以右边缘为锚点向会话窗口收缩（clip-path 裁剪），
+     会话窗口的位置与宽度保持不变，终端不重排；分界线按钮留在原处点击即可恢复。 */
+  clip-path: inset(0 0 0 0);
+  transition: clip-path .18s ease;
 }
-/* 专注模式：隐藏左侧会话栏，终端区自动占满宽度 */
-.app.sidebar-hidden .sidebar { display: none; }
-/* 分界线切换按钮：隐藏后仍留在最左侧，点击即可恢复 */
+.app.sidebar-hidden .sidebar { clip-path: inset(0 0 0 100%); pointer-events: none; }
+/* 分界线切换按钮：始终位于会话窗口左缘（隐藏后仍在原位置），点击即可恢复 */
 .sidebar-handle {
   flex: 0 0 10px; width: 10px; position: relative; z-index: 6;
   background: var(--panel-2); border-right: 1px solid var(--border); cursor: pointer;
@@ -260,6 +263,9 @@ body[data-theme="dark"] .session-item .dot[data-protocol="sftp"] { background: #
 }
 .tab:hover { color: var(--text); background: var(--hover); }
 .tab.active { background: var(--tab-active); color: var(--text); font-weight: 600; box-shadow: inset 0 2px 0 var(--accent); }
+/* 2.8：拖动标签分屏时的拖拽态与放置提示 */
+.tab.dragging { opacity: .45; }
+.tab.drop-target { background: var(--accent-soft); color: var(--accent-ink); box-shadow: inset 0 0 0 1px var(--accent); }
 .tab .tab-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .tab .tab-close {
   border: 0; background: transparent; padding: 0; color: var(--muted);
@@ -301,8 +307,16 @@ body[data-theme="dark"] .session-item .dot[data-protocol="sftp"] { background: #
 /* ---- 2.7 多栏分屏：窗格 ---- */
 .pane {
   flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column;
-  position: relative; background: var(--term-bg);
+  position: relative; background: var(--term-bg); overflow: hidden;
 }
+/* 拖动标签到窗格上的落点提示：左 / 右半侧=在该侧分栏，中间=在此窗格显示 */
+.pane::before, .pane::after { content: ''; position: absolute; display: none; pointer-events: none; z-index: 30; }
+.pane.drop-left::before, .pane.drop-right::before {
+  display: block; top: 0; bottom: 0; width: 26%; background: var(--accent-soft);
+}
+.pane.drop-left::before { left: 0; border-right: 2px solid var(--accent); }
+.pane.drop-right::before { right: 0; border-left: 2px solid var(--accent); }
+.pane.drop-swap::after { display: block; inset: 0; border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .terminal-host.split .pane + .pane { border-left: 1px solid var(--border-strong); }
 .pane-head { display: none; }
 .terminal-host.split .pane-head {
@@ -656,6 +670,11 @@ body.resizing, body.resizing * { user-select: none !important; -webkit-user-sele
   font-family: var(--font-ui);
 }
 .cmd-total { white-space: nowrap; }
+
+/* 弹窗内滑块（设置 → 补全候选栏不透明度） */
+.range-row { display: flex; align-items: center; gap: 8px; }
+.range-row input[type="range"] { flex: 1; min-width: 0; padding: 0; accent-color: var(--accent); }
+.range-row .range-val { flex: none; min-width: 38px; text-align: right; font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); }
 
 /* 细滚动条（会话树 / 列表） */
 .session-tree::-webkit-scrollbar, .sftp-list::-webkit-scrollbar, .linux-list::-webkit-scrollbar,
