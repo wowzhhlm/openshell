@@ -35,6 +35,7 @@ const UIRefs = {
   inputLogHost:       null,
   opsSection:         null,
   secSection:         null,
+  netSection:         null,
 
   // 功能勾选框
   featureSection:   null,
@@ -86,6 +87,7 @@ function initUIController() {
   UIRefs.inputLogHost       = document.getElementById('cfg-log-host');
   UIRefs.opsSection         = document.getElementById('ops-section');
   UIRefs.secSection         = document.getElementById('sec-section');
+  UIRefs.netSection         = document.getElementById('net-params-section');
   UIRefs.btnGenerate      = document.getElementById('btn-generate');
   UIRefs.btnBatchGenerate = document.getElementById('btn-batch-generate');
   UIRefs.textareaCommand  = document.getElementById('cmd-output');
@@ -237,9 +239,12 @@ function populateForm(nodeData) {
 
   if (UIRefs.inputName)    UIRefs.inputName.value     = nodeData.name || '';
   if (UIRefs.inputType)    UIRefs.inputType.value     = getDeviceLabel(nodeData.type);
-  // 交换机层级 (仅交换机显示)
+  // 交换机层级 (仅可管理的交换机显示)
   var isSw = (nodeData.type === 'core_switch' || nodeData.type === 'agg_switch' || nodeData.type === 'acc_switch');
+  var isFw = (nodeData.type === 'firewall');
+  var isDumb = (nodeData.type === 'dumb_switch');
   if (UIRefs.switchLayerGroup) UIRefs.switchLayerGroup.style.display = isSw ? '' : 'none';
+  if (UIRefs.netSection) UIRefs.netSection.style.display = isDumb ? 'none' : '';
   if (UIRefs.selectSwitchLayer) UIRefs.selectSwitchLayer.value = nodeData.switchLayer || DefaultSwitchLayer[nodeData.type] || 'l2';
   if (UIRefs.selectVendor) UIRefs.selectVendor.value   = nodeData.vendor || '';
   if (UIRefs.inputIP)      UIRefs.inputIP.value        = nodeData.ip || '';
@@ -260,10 +265,10 @@ function populateForm(nodeData) {
     UIRefs.featureBoxes[slug].checked = !!nodeData['feature_' + slug];
   });
 
-  // 功能选项区段 (仅路由器 / L3 交换机)
-  var isL3Device = (nodeData.type === 'router') || (isSw && (nodeData.switchLayer || DefaultSwitchLayer[nodeData.type]) === 'l3');
+  // 功能选项区段 (路由器 / 防火墙 / 可管理交换机)
+  var isL3Device = (nodeData.type === 'router' || isFw) || (isSw && (nodeData.switchLayer || DefaultSwitchLayer[nodeData.type]) === 'l3');
   var isL2Switch = isSw && (nodeData.switchLayer || DefaultSwitchLayer[nodeData.type]) === 'l2';
-  var isNetDevice = (nodeData.type === 'router') || isSw;
+  var isNetDevice = (nodeData.type === 'router' || isFw) || isSw;
   if (UIRefs.featureSection) UIRefs.featureSection.style.display = isNetDevice ? '' : 'none';
   if (UIRefs.opsSection) UIRefs.opsSection.style.display = isL3Device ? '' : 'none';
   if (UIRefs.secSection) UIRefs.secSection.style.display = isNetDevice ? '' : 'none';

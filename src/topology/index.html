@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self';" />
-  <title>openshell 2.11 · 网络拓扑配置工具</title>
+  <title>openshell 2.12 · 网络拓扑配置工具</title>
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/theme.css">
   <script src="vendor/g6.min.js"></script>
@@ -39,6 +39,7 @@
 
     <button id="btn-mode-toggle" title="切换设计 / 只读模式"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg><span id="mode-label">设计模式</span></button>
     <button id="btn-connect-mode" title="选中设备后点击进入连线模式"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><span>连线模式</span></button>
+    <button id="btn-auto-layout" title="按设备角色分层（路由器→防火墙→核心→汇聚→接入→傻瓜交换机→终端）并吸附到 24px 网格"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg><span>自动对齐</span></button>
 
     <div class="toolbar-sep"></div>
 
@@ -68,6 +69,10 @@
               <svg width="44" height="32" viewBox="0 0 44 26" aria-hidden="true"><rect x="0" y="0" width="44" height="26" rx="3" fill="#1B3A5C" stroke="#0D2137" stroke-width="1.5"/><rect x="4" y="3" width="36" height="10" rx="1" fill="#244566"/><rect x="8" y="5" width="8" height="6" rx="0.5" fill="#0F1F30" stroke="#2D5A8A" stroke-width="0.5"/><rect x="18" y="5" width="8" height="6" rx="0.5" fill="#0F1F30" stroke="#2D5A8A" stroke-width="0.5"/><rect x="28" y="5" width="8" height="6" rx="0.5" fill="#0F1F30" stroke="#2D5A8A" stroke-width="0.5"/><rect x="4" y="15" width="36" height="2" fill="#2D5A8A"/><circle cx="38" cy="6" r="1.5" fill="#10B981"/><circle cx="38" cy="12" r="1.5" fill="#F59E0B"/></svg>
               <span>路由器</span>
             </div>
+            <div class="palette-item" draggable="true" data-device-type="firewall">
+              <svg width="48" height="32" viewBox="0 0 48 26" aria-hidden="true"><rect x="0" y="0" width="48" height="24" rx="3" fill="#7F1D1D" stroke="#450A0A" stroke-width="1.5"/><rect x="4" y="4" width="40" height="16" rx="1" fill="#991B1B"/><rect x="6" y="6" width="10" height="4" rx="0.5" fill="#B91C1C" stroke="#5B1111" stroke-width="0.4"/><rect x="18" y="6" width="10" height="4" rx="0.5" fill="#B91C1C" stroke="#5B1111" stroke-width="0.4"/><rect x="30" y="6" width="10" height="4" rx="0.5" fill="#B91C1C" stroke="#5B1111" stroke-width="0.4"/><rect x="12" y="12" width="10" height="4" rx="0.5" fill="#B91C1C" stroke="#5B1111" stroke-width="0.4"/><rect x="24" y="12" width="10" height="4" rx="0.5" fill="#B91C1C" stroke="#5B1111" stroke-width="0.4"/><circle cx="6" cy="21" r="1.2" fill="#10B981"/><circle cx="10" cy="21" r="1.2" fill="#F59E0B"/></svg>
+              <span>防火墙</span>
+            </div>
             <div class="palette-item" draggable="true" data-device-type="core_switch">
               <svg width="52" height="36" viewBox="0 0 52 30" aria-hidden="true"><rect x="0" y="0" width="52" height="30" rx="3" fill="#1E3A5F" stroke="#0F172A" stroke-width="1.5"/><rect x="3" y="3" width="46" height="24" rx="1" fill="#253D5E"/><rect x="5" y="5" width="4" height="6" rx="0.5" fill="#0F1F30" stroke="#2D5A8A" stroke-width="0.3"/><rect x="11" y="5" width="4" height="6" rx="0.5" fill="#0F1F30" stroke="#2D5A8A" stroke-width="0.3"/><rect x="17" y="5" width="4" height="6" rx="0.5" fill="#0F1F30" stroke="#2D5A8A" stroke-width="0.3"/><rect x="23" y="5" width="4" height="6" rx="0.5" fill="#0F1F30" stroke="#2D5A8A" stroke-width="0.3"/><rect x="29" y="5" width="4" height="6" rx="0.5" fill="#0F1F30" stroke="#2D5A8A" stroke-width="0.3"/><rect x="35" y="5" width="4" height="6" rx="0.5" fill="#0F1F30" stroke="#2D5A8A" stroke-width="0.3"/><rect x="41" y="5" width="4" height="6" rx="0.5" fill="#0F1F30" stroke="#2D5A8A" stroke-width="0.3"/><rect x="5" y="14" width="4" height="6" rx="0.5" fill="#0F1F30" stroke="#2D5A8A" stroke-width="0.3"/><rect x="11" y="14" width="4" height="6" rx="0.5" fill="#0F1F30" stroke="#2D5A8A" stroke-width="0.3"/><rect x="17" y="14" width="4" height="6" rx="0.5" fill="#0F1F30" stroke="#2D5A8A" stroke-width="0.3"/><rect x="23" y="14" width="4" height="6" rx="0.5" fill="#0F1F30" stroke="#2D5A8A" stroke-width="0.3"/><rect x="29" y="14" width="4" height="6" rx="0.5" fill="#0F1F30" stroke="#2D5A8A" stroke-width="0.3"/><rect x="35" y="14" width="4" height="6" rx="0.5" fill="#0F1F30" stroke="#2D5A8A" stroke-width="0.3"/><rect x="41" y="14" width="4" height="6" rx="0.5" fill="#0F1F30" stroke="#2D5A8A" stroke-width="0.3"/><circle cx="24" cy="24" r="1.5" fill="#10B981"/><circle cx="30" cy="24" r="1.5" fill="#F59E0B"/></svg>
               <span>核心交换机</span>
@@ -79,6 +84,10 @@
             <div class="palette-item" draggable="true" data-device-type="acc_switch">
               <svg width="38" height="26" viewBox="0 0 38 20" aria-hidden="true"><rect x="0" y="0" width="38" height="20" rx="3" fill="#2563EB" stroke="#1E40AF" stroke-width="1.5"/><rect x="3" y="3" width="32" height="10" rx="1" fill="#3B82F6"/><rect x="5" y="5" width="4" height="6" rx="0.5" fill="#0D1F38" stroke="#60A5FA" stroke-width="0.3"/><rect x="11" y="5" width="4" height="6" rx="0.5" fill="#0D1F38" stroke="#60A5FA" stroke-width="0.3"/><rect x="17" y="5" width="4" height="6" rx="0.5" fill="#0D1F38" stroke="#60A5FA" stroke-width="0.3"/><rect x="23" y="5" width="4" height="6" rx="0.5" fill="#0D1F38" stroke="#60A5FA" stroke-width="0.3"/><rect x="29" y="5" width="4" height="6" rx="0.5" fill="#0D1F38" stroke="#60A5FA" stroke-width="0.3"/><circle cx="30" cy="18" r="1.5" fill="#10B981"/><circle cx="35" cy="18" r="1.5" fill="#F59E0B"/></svg>
               <span>接入交换机</span>
+            </div>
+            <div class="palette-item" draggable="true" data-device-type="dumb_switch">
+              <svg width="40" height="26" viewBox="0 0 40 22" aria-hidden="true"><rect x="0" y="0" width="40" height="22" rx="3" fill="#475569" stroke="#1E293B" stroke-width="1.5"/><rect x="3" y="3" width="34" height="10" rx="1" fill="#64748B"/><rect x="5" y="5" width="3" height="6" rx="0.5" fill="#1E293B"/><rect x="10" y="5" width="3" height="6" rx="0.5" fill="#1E293B"/><rect x="15" y="5" width="3" height="6" rx="0.5" fill="#1E293B"/><rect x="20" y="5" width="3" height="6" rx="0.5" fill="#1E293B"/><rect x="25" y="5" width="3" height="6" rx="0.5" fill="#1E293B"/><rect x="30" y="5" width="3" height="6" rx="0.5" fill="#1E293B"/><circle cx="30" cy="18" r="1.2" fill="#10B981"/></svg>
+              <span>傻瓜交换机</span>
             </div>
           </div>
         </div>
@@ -126,7 +135,7 @@
         <div class="device-category">
           <div class="category-header"><span class="cat-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></span> 关于与帮助</div>
           <div class="donate-box">
-            <p class="donate-text">openshell 2.11 · 拓扑配置工具<br>画布基于 AntV G6（MIT），模板 / 体检 / 规划 / 差异 / 现网比对均为本项目自研。<br>详见 THIRD_PARTY_NOTICES.md。</p>
+            <p class="donate-text">openshell 2.12 · 拓扑配置工具<br>画布基于 AntV G6（MIT），网格吸附 / 分层对齐 / 模板 / 体检 / 规划 / 差异 / 现网比对均为本项目自研。<br>支持路由器、防火墙、核心 / 汇聚 / 接入交换机与傻瓜交换机（非网管）。<br>详见 THIRD_PARTY_NOTICES.md。</p>
           </div>
         </div>
 
@@ -175,7 +184,7 @@
         </div>
 
         <!-- 网络参数 -->
-        <div class="form-section">
+        <div class="form-section" id="net-params-section">
           <div class="form-section-title">网络参数</div>
           <div class="form-group">
             <label>IP 地址</label>
@@ -389,8 +398,9 @@
     <div class="modal-box" style="width:560px;">
       <div class="modal-header">关于本工具</div>
       <div class="modal-body" style="line-height:1.9;font-size:13px;">
-        <p><strong>openshell 2.11 · 网络拓扑配置工具</strong></p>
+        <p><strong>openshell 2.12 · 网络拓扑配置工具</strong></p>
         <p>开源、免费、无注册、无有效期。可离线绘制拓扑，按华为 / 思科 / H3C / 锐捷 / TP-Link 等品牌生成声明式配置命令与反向回滚命令（华为/H3C 使用 undo，思科/锐捷/TP-Link 使用 no）。</p>
+        <p><strong>2.12 新增</strong><br>画布 24px 网格背景与拖动 / 拖入自动吸附；「自动对齐」按 路由器 → 防火墙 → 核心 → 汇聚 → 接入 → 傻瓜交换机 → 终端 分层并网格对齐；核心设备新增防火墙（华为 USG / H3C SecPath 生成安全域与 trust→untrust 策略，其余厂商注明按型号配置）；接入侧新增傻瓜交换机（非网管，即插即用，跳过 CLI 生成与 IP 规划）。</p>
         <p><strong>自研能力（本项目 clean-room 实现）</strong><br>拓扑分析与多厂商声明式渲染器、自动 IP 与 VLAN 网段规划（可调前缀）、结构/地址/VLAN/安全四类体检、配置树最小增量 diff 与幂等下发、YAML / CSV 导入与 .clab.yml / Mermaid / DOT / NetBox 导出、设计 vs 现网（LLDP/CDP、接口 IP、VLAN）比对、可选本机 Batfish 检测。</p>
         <p><strong>组件来源</strong><br>画布：AntV G6（MIT，随程序本地分发，无需联网）。<br>拓扑分析、模板渲染与智能化能力均为 openshell 自研，不再包含 net-topo-cmd-generator-web 的模板文件或 analyzer 代码；详见 <code>src/topology/THIRD_PARTY_NOTICES.md</code>。</p>
         <p style="color:var(--text-muted);font-size:12px;">本工具不展示任何第三方收款信息。配置命令下发前请人工复核；默认 SNMP 团体名与管理员密码为占位符，须先替换为现场凭据。</p>
@@ -424,7 +434,7 @@
     <span id="stat-nodes">节点: 0</span>
     <span id="stat-links">连线: 0</span>
     <span id="stat-hint" style="margin-left:auto;">
-      双击设备连线 | Shift+拖拽框选 | 右键删除/生成命令 | Ctrl+G 生成 | Delete 删除 | Ctrl+Z 撤销
+      拖动自动吸附 24px 网格 | 双击设备连线 | Shift+拖拽框选 | 右键删除/生成命令 | Ctrl+G 生成 | Delete 删除 | Ctrl+Z 撤销
     </span>
   </footer>
 
@@ -432,6 +442,7 @@
        SCRIPTS（顺序：数据 → 智能化底座 → 渲染器 → 控制器）
        ============================================================ -->
   <script src="js/data.js"></script>
+  <script src="js/layout.js"></script>
   <script src="js/g6-setup.js"></script>
   <script src="js/smart-config.js"></script>
   <script src="js/config-diff.js"></script>

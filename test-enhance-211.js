@@ -100,8 +100,8 @@ ok('P0 引擎：经 CmdTpl 批量生成时正/反向脚本同时产出', () => {
   ['data.js', 'smart-config.js', 'config-diff.js', 'deploy-profile.js', 'model.js', 'convert.js', 'live-compare.js', 'analyzer.js', 'templates/registry.js', 'engine.js'].forEach(load);
   vm.runInContext('globalThis.__CmdTpl = CmdTpl;', sb);
   const CmdTpl = sb.__CmdTpl;
-  assert.strictEqual(CmdTpl.listTemplates().length, 10, '5 厂商 × 路由/交换 = 10 个正向模板');
-  assert.strictEqual(CmdTpl.listRollbackTemplates().length, 10, '应有 10 个反向回滚模板');
+  assert.strictEqual(CmdTpl.listTemplates().length, 15, '5 厂商 × (路由/交换/防火墙) = 15 个正向模板');
+  assert.strictEqual(CmdTpl.listRollbackTemplates().length, 15, '应有 15 个反向回滚模板');
 
   const nodes = [
     { id: 'sw1', label: 'SW1', type: 'core_switch', data: { id: 'sw1', name: 'SW1', type: 'core_switch', vendor: 'huawei', switchLayer: 'l3', ip: '10.10.10.2', mask: '255.255.255.0', vlan: '10', feature_ospf: true, feature_vrrp: true, feature_sec_baseline: true, feature_remote_mgmt: true } },
@@ -483,11 +483,11 @@ ok('P0/P1 主进程与渲染层：厂商方言下发、diff、快照、只读采
   const renderer = read('src/renderer.js');
   const html = read('src/index.html');
   const pkg = require('./package.json');
-  assert.strictEqual(pkg.version, '2.11.0', 'package.json 版本应为 2.11.0');
-  assert(/ipcMain\.handle\('app:version', \(\) => '2\.11'\)/.test(main), 'app:version 应为 2.11');
-  assert(/<title>openshell 2\.11/.test(html), '主窗口标题应为 2.11');
-  assert(/<title>openshell 2\.11/, '拓扑窗口标题应为 2.11');
-  assert(read('src/topology/index.html').includes('openshell 2.11'), '拓扑页面标题应跟随 2.11');
+  assert.strictEqual(pkg.version, '2.12.0', 'package.json 版本应为 2.12.0');
+  assert(/ipcMain\.handle\('app:version', \(\) => '2\.12'\)/.test(main), 'app:version 应为 2.12');
+  assert(/<title>openshell 2\.12/.test(html), '主窗口标题应为 2.12');
+  assert(/<title>openshell 2\.12/, '拓扑窗口标题应为 2.12');
+  assert(read('src/topology/index.html').includes('openshell 2.12'), '拓扑页面标题应跟随 2.12');
 
   assert(main.includes("require('./device-cli')") && main.includes("require('./topology/js/deploy-profile')") && main.includes("require('./topology/js/config-diff')"), '主进程应复用方言表、diff 引擎与设备会话模块');
   assert(/buildDeployPlan\(opt\.text, vendor\)/.test(main), '下发前应按厂商生成进入/退出/保存计划');

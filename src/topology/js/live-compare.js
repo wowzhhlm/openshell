@@ -406,7 +406,7 @@
     var interfaces = [];
     t.devices.forEach(function (d) {
       if (!d.ip) return;
-      var name = (String(d.type).indexOf('switch') >= 0 || d.type === 'router') ? ('Vlanif ' + (d.vlan || 1)) : 'Mgmt 0';
+      var name = (String(d.type).indexOf('switch') >= 0 || d.type === 'router' || d.type === 'firewall') ? ('Vlanif ' + (d.vlan || 1)) : 'Mgmt 0';
       interfaces.push({ device: d.name, interface: name, ip: d.ip, mask: d.mask });
       d.customVlans.forEach(function (v) {
         if (v.ip) interfaces.push({ device: d.name, interface: 'Vlanif ' + v.id, ip: v.ip, mask: v.mask || d.mask });

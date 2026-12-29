@@ -11,7 +11,7 @@
   var KEY = 'openshell.topo.theme';
   var current = 'light';
   var listeners = [];
-  var appVersion = '2.11.0';
+  var appVersion = '2.12.0';
 
   function normalize(t) { return String(t || '').toLowerCase() === 'dark' ? 'dark' : 'light'; }
   function readSaved() {
@@ -22,6 +22,8 @@
   }
 
   function recolorGraph() {
+    // 网格背景随主题切换重绘（纸白 / 石墨）
+    try { if (typeof refreshTopoGrid === 'function') refreshTopoGrid(); } catch (e0) {}
     var g = window.__topoTool && window.__topoTool.graph;
     if (!g || g.destroyed || !g.getNodes) return;
     try {

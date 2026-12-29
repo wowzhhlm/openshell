@@ -1,8 +1,19 @@
-# openshell 2.11.0
+# openshell 2.12.0
 
 开源、轻量、无需注册且无有效期的**多协议终端客户端 + 网络拓扑配置工具**。
 
-`openshell 2.11.0` 是当前正式版本（网络拓扑配置工具按 P0/P1/P2 路线完成重大进化：安全默认值、声明式多厂商引擎、可调前缀规划器、配置 diff 幂等下发、内部模型 v2 与多格式导入导出、现网比对；同时彻底清理上游不明授权代码，全项目可明确以 MIT 分发），由 v2.10.0 正常版本迭代而来；源码与完整产出统一位于 `D:\openshell\`，GitHub 仓库为 `wowzhhlm/openshell`。本项目为从零实现的干净房间（clean-room）客户端，不使用 Xshell / SecureCRT 的代码、签名、品牌资源或任何专有组件。
+`openshell 2.12.0` 是当前正式版本（在 2.11 网络拓扑工具安全与智能进化之上，新增 24px 网格化画布与分层自动对齐、核心设备「防火墙」、非网管「傻瓜交换机」），由 v2.11.0 正常版本迭代而来；源码与完整产出统一位于 `D:\openshell\`，GitHub 仓库为 `wowzhhlm/openshell`。本项目为从零实现的干净房间（clean-room）客户端，不使用 Xshell / SecureCRT 的代码、签名、品牌资源或任何专有组件。
+
+**v2.12 迭代说明（网格画布 · 自动对齐 · 防火墙 · 傻瓜交换机）**：
+
+- **网格化画布**：`#diagram-container` 内自绘一层 24px 网格（`js/g6-setup.js` 的 `setupTopoGrid` / `drawTopoGrid`），随 G6 视口缩放、平移实时重绘，纸白 / 石墨两套网格色（`--grid-line` / `--grid-line-strong`）；窗口首次显示尺寸为 0 时自动重试并监听容器尺寸变化，保证打开即有网格。
+- **设备吸附网格**：节点拖动结束（`node:dragend`）、从左侧面板拖入、加载预置拓扑、导入拓扑（YAML / CSV / JSON）后，坐标都对齐到 24 的整数倍；`js/layout.js` 提供 `snap` 与网格常量。
+- **分层自动对齐**：工具栏新增「自动对齐」按钮（`autoLayoutGraph`），按 路由器 → 防火墙 → 核心交换机 → 汇聚交换机 → 接入交换机 → 傻瓜交换机 → 终端 七层分行，同层按上层邻居重心稳定排序、等距排开，全部落在网格上，并支持撤销。
+- **新增核心设备「防火墙」**：设备面板 / 节点绘制（砖墙纹理 + trust/untrust 指示灯） / 智能分析（三层安全设备，参与 IP 规划与体检） / 模型 v2 / 导入别名（防火墙、fw、firewall）全面支持；模板引擎新增防火墙族——华为 USG 生成 `firewall zone trust|untrust` + `security-policy` 规则（`action permit`），H3C SecPath 生成 `security-zone` + `security-policy ip`（`action pass`），均带 `undo` 反向回滚；思科 / 锐捷 / TP-Link 生成接口、路由与基线并注明策略按具体型号配置。模板注册表由 10 个增至 15 个正向 / 15 个回滚模板。
+- **新增非网管「傻瓜交换机」**：默认厂商 `unmanaged`（非网管设备，免 CLI）；不参与 IP 规划、厂商 / IP / VLAN 体检与现网比对，节点右键、批量生成与回滚均跳过并给出说明；作为透传节点，接入交换机可据此反推其下挂终端的 VLAN。
+- **预置拓扑更新**：小型园区、监控、办公三个预置均改用 24px 网格坐标，并加入防火墙与傻瓜交换机示例。
+- **界面**：拓扑窗口标题 / 关于弹窗 / 状态栏提示同步 2.12；工具栏与设备面板新增对应内联 SVG 图标（无 emoji、无外链）。
+- **验证**：新增 `test-enhance-212.js`（13 项），`npm test` 共 20 个测试脚本全部通过；源码版真机 CDP 实测网格绘制、吸附、自动对齐、批量生成防火墙策略与主题切换，并截图核对。
 
 **v2.11 迭代说明（网络拓扑工具 P0/P1/P2 进化 · 清理上游代码 · MIT）**：
 
@@ -147,8 +158,9 @@
 
 ### 4. 网络拓扑与交换机配置自动生成
 
-- **自定义绘制拓扑**：拖拽交换机 / 路由器 / 终端等设备安装、连线、配置接口 / VLAN / IP。
-- **自动生成配置**：根据拓扑批量生成多品牌 CLI 命令，支持 **华为（VRP）、思科（IOS）、H3C（Comware）、锐捷、TP-Link**；覆盖 VLAN、Trunk、VLANIF、静态路由、静态明细路由、OSPF 单区域（Area 0）、VRRP / HSRP 冗余网关、DHCP 中继、NAT/ACL（按厂商能力自动降级并说明）等场景。
+- **自定义绘制拓扑**：24px 网格画布，拖拽路由器 / 防火墙 / 核心 / 汇聚 / 接入 / 傻瓜交换机及终端设备安装、连线、配置接口 / VLAN / IP；节点拖动、拖入、预置与导入均自动吸附网格，一键「自动对齐」按七层角色分层排布。
+- **设备类型**：路由器、防火墙、核心交换机、汇聚交换机、接入交换机、傻瓜交换机（非网管，免 CLI，仅作透传节点），以及 PC / 服务器 / 摄像头 / NVR 等终端；厂商含华为、H3C、思科、锐捷、TP-Link 与非网管。
+- **自动生成配置**：根据拓扑批量生成多品牌 CLI 命令，支持 **华为（VRP）、思科（IOS）、H3C（Comware）、锐捷、TP-Link**；覆盖 VLAN、Trunk、VLANIF、静态路由、静态明细路由、OSPF 单区域（Area 0）、VRRP / HSRP 冗余网关、DHCP 中继、NAT/ACL、防火墙安全域与安全策略（华为 USG / H3C SecPath）等场景。
 - **安全默认**：不生成 `community public`；SNMP 团体名未填或为弱值时输出占位符 `CHANGE_ME_RO_COMMUNITY`，管理员口令为空/弱值时输出 `CHANGE_ME_STRONG_PASSWORD`；提供安全基线功能（AAA 本地管理员、关闭 Telnet 仅保留 SSH、NTP、日志、会话超时）。
 - **正反向双脚本**：每个设备的模板同时生成正向配置与反向回滚脚本（华为 / H3C 用 `undo`，思科 / 锐捷 / TP-Link 用 `no`），配置包导出时附带 `rollback.cfg` 与逐设备行数对照。
 - **智能化增强（本项目自研，见 `src/topology/js/smart-config.js` 等）**：
@@ -161,7 +173,7 @@
 - **一键下发到设备**：通过已有 SSH 会话，按厂商方言（华为/H3C `system-view`/`return`/`save`，思科/锐捷/TP-Link `configure terminal`/`end`/`write memory`）下发；支持「拉取现网并对比」只读预览、最小增量下发、报错即中止且不保存、下发前后配置快照保存到 `导出\设备快照\`。
 - **模型 v2 与导入导出**：内部模型 JSON 带 `schemaVersion: 2`，拆分为 `devices / interfaces / links / prefixes / vlans`；支持 YAML（netlab 风格）、CSV（设备 + 链路）、JSON 导入；导出 `.clab.yml`、Mermaid、Graphviz DOT、NetBox JSON。
 - **设计 vs 现网比对**：复用已保存的 SSH 会话采集 `show/display lldp|cdp neighbors`、`ip interface brief`、`vlan` 只读输出，与设计拓扑比对并列出缺失 / 多余 / 不一致项；可选本机 Batfish 环境探测（默认关闭、仅本地检测、不联网上传）。
-- **界面**：拓扑窗口接入与主程序一致的纸白 / 石墨主题并同步切换；内联 SVG 图标、无 emoji、无外部 CDN；标题版本跟随主程序；G6 本地化可离线绘制，画布随窗口自适应。
+- **界面**：24px 网格画布（随缩放 / 平移同步，纸白 / 石墨各一套色）、工具栏「自动对齐」、节点吸附网格；拓扑窗口接入与主程序一致的纸白 / 石墨主题并同步切换；内联 SVG 图标、无 emoji、无外部 CDN；标题版本跟随主程序（2.12）；G6 本地化可离线绘制，画布随窗口自适应。
 - **合规**：2.11 已删除上游仓库（无 LICENSE 文件）的全部模板与分析器代码，改用自研声明式模板引擎与重写的 `analyzer.js`；当前拓扑模块仅含 AntV G6（MIT）与本项目自研代码（MIT），详见 `src/topology/THIRD_PARTY_NOTICES.md`。
 
 ### 5. 会话管理与通用能力
@@ -219,7 +231,7 @@
 - 输出目录：`D:\openshell\导出`、`下载`、`报告`、`日志`（会话连接日志）、`配置`（临时 .rdp 文件）
 - 拓扑配置包：`D:\openshell\导出\配置包_<时间>\`（每台设备一个 `.cfg` + 合并包 + `清单.txt`）
 - 调研文档：`D:\openshell\报告\拓扑引擎评估与升级方案.md`
-- 免安装模式：程序目录存在 `portable.txt` 时，数据写入程序同级的 `openshell数据\`，整套目录复制到 U 盘即可换机使用（分发目录 `openshell-2.11.0-免安装`、压缩包 `openshell-2.11.0-免安装.zip`）。
+- 免安装模式：程序目录存在 `portable.txt` 时，数据写入程序同级的 `openshell数据\`，整套目录复制到 U 盘即可换机使用（分发目录 `openshell-2.12.0-免安装`、压缩包 `openshell-2.12.0-免安装.zip`）。
 - 用户配置：`%APPDATA%\openshell`（标准模式）/ 程序目录（免安装模式）
 - GitHub 仓库：`https://github.com/wowzhhlm/openshell`
 
@@ -232,11 +244,11 @@ npm install
 npm start
 ```
 
-测试（19 个套件，全部离线运行）：
+测试（20 个套件，全部离线运行）：
 
 ```bash
 npm test
-# test-format / test-telnet / test-features / test-vault / test-kex / test-import / test-smart / ... / test-enhance-27 / test-enhance-28 / test-enhance-29 / test-enhance-210 / test-enhance-211
+# test-format / test-telnet / test-features / test-vault / test-kex / test-import / test-smart / ... / test-enhance-27 / test-enhance-28 / test-enhance-29 / test-enhance-210 / test-enhance-211 / test-enhance-212
 ```
 
 其中 `test-kex.js` 用「服务端强制旧算法 + 对照组/实验组」验证 SSH 兼容性，`test-import.js` 覆盖 CSV / TSV、`.xts` 加密归档标记与明文 `.xts` 嗅探，`test-features.js` 覆盖会话高级参数的默认值 / 越界校验 / JSON 导入导出往返 / `.xsh` 参数解析，`test-smart.js` 覆盖智能配置引擎的 11 组纯函数。
@@ -246,7 +258,7 @@ v2.2 另做过两类端到端验证（不随 npm test 运行）：
 - **CDP 运行验证（源码版 Electron 与免安装版 exe 各跑一遍）**：在 v2.1 的 21 项基础上，新增会话参数标签页切换与协议联动、串口 / RLOGIN / RDP / 保持活动 / 日志字段的表单往返读写、参数默认值与越界回落、日志目录与免安装模式数据目录断言（29/29 通过）。
 - **本轮修订专项验证（源码版 CDP 实跑 13/13）**：命令库 247 条 / 19 分类与 tcpdump 条目完整性、中文「抓包」检索、分类下拉动态生成、Serial 协议主机/端口置灰与真实 COM 下拉（无设备时无可选项且禁用）、切回 SSH 恢复可填、RDP 可填用户名与启动错误真实回报（无假成功）、串口枚举优雅降级。`test-features.js` 另加了 32 个关键命令哨兵、字段完整性与分类一致性断言。
 
-打包免安装版（产物为 `dist\build-2110\win-unpacked\openshell.exe`，同步到 `dist\openshell-2.11.0-免安装\` 并放入 `portable.txt` 与 `使用说明.txt` 后压缩为 `openshell-2.11.0-免安装.zip`）：
+打包免安装版（产物为 `dist\build-2120\win-unpacked\openshell.exe`，同步到 `dist\openshell-2.12.0-免安装\` 并放入 `portable.txt` 与 `使用说明.txt` 后压缩为 `openshell-2.12.0-免安装.zip`）：
 
 ```bash
 npm run dist
@@ -261,7 +273,7 @@ npm run dist
 | ssh2 1.17 | SSH / SFTP | MIT |
 | node-pty 1.1 | 本地终端 ConPTY | MIT |
 | AntV G6 4.8 | 拓扑图绘制 | MIT（本地 `vendor/g6.min.js`） |
-| 拓扑模板引擎 / 分析器 / 智能层（`src/topology/js/*`） | 拓扑分析、CLI 配置渲染、体检、规划、diff、导入导出、现网比对 | 本项目自研（MIT） |
+| 拓扑模板引擎 / 分析器 / 智能层 / 网格与自动对齐（`src/topology/js/*`，含 `layout.js`） | 拓扑分析、CLI 配置渲染、体检、规划、diff、导入导出、现网比对、24px 网格吸附与分层自动对齐 | 本项目自研（MIT） |
 
 > 拓扑模块当前仅包含 AntV G6（MIT）与本项目自研代码（MIT）；早期上游无 LICENSE 仓库的模板与页面骨架已在 2.11 全部删除并自研重写，详见 `src/topology/THIRD_PARTY_NOTICES.md`。
 

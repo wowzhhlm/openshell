@@ -88,6 +88,7 @@
         name: d.name,
         type: d.type,
         role: (d.type === 'router') ? 'router'
+          : (d.type === 'firewall') ? 'firewall'
           : (d.type === 'core_switch' || d.type === 'agg_switch' || d.type === 'acc_switch' || d.type === 'switch') ? 'switch'
           : 'endpoint',
         vendor: d.vendor,
@@ -194,7 +195,7 @@
     links.forEach(function (l) {
       var isSwitchLink = function (id) {
         var dev = devices.filter(function (x) { return x.id === id; })[0];
-        return dev && (dev.role === 'switch' || dev.role === 'router');
+        return dev && (dev.role === 'switch' || dev.role === 'router' || dev.role === 'firewall');
       };
       var trunk = isSwitchLink(l.source) && isSwitchLink(l.target);
       addIface(l.source, l.sourcePort, {

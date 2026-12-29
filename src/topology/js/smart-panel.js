@@ -273,7 +273,7 @@
     if (!box) return;
     box.textContent = '';
     var s = a.stats;
-    [['设备', s.devices], ['交换机', s.switches], ['路由器', s.routers], ['终端', s.endpoints],
+    [['设备', s.devices], ['交换机', s.switches], ['路由器', s.routers], ['防火墙', s.firewalls || 0], ['终端', s.endpoints],
      ['VLAN', s.vlans], ['连线', s.edges], ['已配 IP', s.withIp], ['未选厂商', s.withoutVendor]]
       .forEach(function (p) {
         var d = el('div', 'sp-stat');
@@ -805,7 +805,7 @@
     if (!pane) return;
     pane.textContent = '';
     var a = ensureAnalysis();
-    var devs = a.topology.devices.filter(function (d) { return d.vendor !== 'endpoint' && ['pc', 'server', 'camera', 'nvr'].indexOf(d.type) < 0; });
+    var devs = a.topology.devices.filter(function (d) { return d.vendor !== 'endpoint' && d.vendor !== 'unmanaged' && ['pc', 'server', 'camera', 'nvr', 'dumb_switch'].indexOf(d.type) < 0; });
     pane.appendChild(el('div', 'sp-note',
       '解析设备只读查询输出（LLDP/CDP 邻居、IP 接口简表、VLAN），与设计拓扑逐设备比对并高亮差异。' +
       '可直接粘贴文本，或在桌面端连接会话后点击「从会话采集」。'));

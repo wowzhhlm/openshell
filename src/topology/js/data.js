@@ -26,6 +26,12 @@ const DeviceTypeDefs = {
     category:  'networking',
     defaultPorts: 8,
   },
+  firewall: {
+    slug:      'firewall',
+    label:     '防火墙',
+    category:  'security',
+    defaultPorts: 8,
+  },
   core_switch: {
     slug:      'core_switch',
     label:     '核心交换机',
@@ -43,6 +49,13 @@ const DeviceTypeDefs = {
     label:     '接入交换机',
     category:  'networking',
     defaultPorts: 24,
+  },
+  dumb_switch: {
+    slug:      'dumb_switch',
+    label:     '傻瓜交换机',
+    category:  'networking',
+    defaultPorts: 8,
+    unmanaged: true,
   },
   pc: {
     slug:      'pc',
@@ -74,7 +87,7 @@ const DeviceTypeDefs = {
 const DeviceCategories = [
   {
     name:  '网络设备',
-    types: ['router', 'core_switch', 'agg_switch', 'acc_switch'],
+    types: ['router', 'firewall', 'core_switch', 'agg_switch', 'acc_switch', 'dumb_switch'],
   },
   {
     name:  '终端设备',
@@ -94,12 +107,28 @@ const VendorList = [
   { slug: 'cisco',    label: '思科 (Cisco)' },
   { slug: 'ruijie',   label: '锐捷 (Ruijie)' },
   { slug: 'tplink',   label: 'TP-Link' },
-  { slug: 'endpoint', label: '终端/监控设备 (免CLI)' },
+  { slug: 'endpoint',  label: '终端/监控设备 (免CLI)' },
+  { slug: 'unmanaged', label: '非网管设备（免CLI）' },
 ];
 
 /** 终端/监控设备默认使用 'endpoint' 厂商(免CLI) */
 function isEndpointDevice(type) {
   return ['pc','server','camera','nvr'].indexOf(type) >= 0;
+}
+
+/** 非网管设备（傻瓜交换机）：即插即用，无 CLI / 无管理 IP */
+function isUnmanagedDevice(type) {
+  return type === 'dumb_switch';
+}
+
+/** 免 CLI 配置的设备（终端/监控 + 非网管交换机） */
+function isCliFreeDevice(type) {
+  return isEndpointDevice(type) || isUnmanagedDevice(type);
+}
+
+/** 防火墙：三层安全设备（需要管理 IP 与安全策略） */
+function isFirewallDevice(type) {
+  return type === 'firewall';
 }
 
 /**
@@ -115,9 +144,11 @@ function buildNodeDisplayLabel(data) {
 /** 设备类别 → 模板类别映射 (路由类 / 交换类 / 终端类) */
 const DeviceClassMap = {
   router:       'router',
+  firewall:     'firewall',
   core_switch:  'switch',
   agg_switch:   'switch',
   acc_switch:   'switch',
+  dumb_switch:  'unmanaged',
   pc:           'endpoint',
   server:       'endpoint',
   camera:       'endpoint',
@@ -178,6 +209,13 @@ const DevicePorts = {
     rj45:    { count: 24, start: 1,  end: 24, label: 'RJ45 电口' },
     optical: { count: 2,  start: 25, end: 26, label: 'SFP 光口' },
   },
+  firewall: {
+    rj45:    { count: 8,  start: 1,  end: 8,  label: 'RJ45 电口' },
+    optical: { count: 2,  start: 9,  end: 10, label: 'SFP 光口' },
+  },
+  dumb_switch: {
+    rj45:    { count: 8,  start: 1,  end: 8,  label: 'RJ45 电口' },
+  },
   pc: {
     rj45:    { count: 1,  start: 1,  end: 1,  label: 'RJ45' },
   },
@@ -214,9 +252,11 @@ function getPortOptions(deviceType) {
 /** 端口命名前缀 (按设备类型，预留命令生成使用) */
 const PortPrefix = {
   router:       'G0/0',
+  firewall:     'G0/0',
   core_switch:  'G0/0',
   agg_switch:   'G0/0',
   acc_switch:   'G0/0',
+  dumb_switch:  '',
   pc:           'ETH',
   server:       'ETH',
   camera:       'PoE',
@@ -230,7 +270,7 @@ function createNodeData(type, key) {
   const def = DeviceTypeDefs[type] || DeviceTypeDefs['pc'];
   // 网络设备按类型自动编号: 核心交换机-1, 核心交换机-2, ...
   var label = def.label;
-  if (type === 'router' || type === 'core_switch' || type === 'agg_switch' || type === 'acc_switch') {
+  if (type === 'router' || type === 'firewall' || type === 'core_switch' || type === 'agg_switch' || type === 'acc_switch' || type === 'dumb_switch') {
     label = def.label + '-' + _nextDeviceNum(type);
   }
   var data = {
@@ -238,7 +278,7 @@ function createNodeData(type, key) {
     category: type,
     type:     type,
     name:     label,
-    vendor:   isEndpointDevice(type) ? 'endpoint' : '',
+    vendor:   isUnmanagedDevice(type) ? 'unmanaged' : (isEndpointDevice(type) ? 'endpoint' : ''),
     ip:       '',
     gateway:  '',
     mask:     '255.255.255.0',
@@ -277,75 +317,84 @@ function buildPaletteData() {
 const PresetTopologies = {
   'campus_small': {
     label: '中小型园区网络',
-    desc: '路由器 + 核心/汇聚/接入交换机 + PC 终端',
+    desc: '路由器 + 防火墙 + 核心/汇聚/接入交换机 + 傻瓜交换机 + PC/服务器（坐标已对齐 24px 网格）',
     nodes: [
-      { type: 'router',       x: 400, y: 60,  name: '出口路由器' },
-      { type: 'core_switch',  x: 400, y: 180, name: '核心交换机' },
-      { type: 'agg_switch',   x: 200, y: 320, name: '汇聚交换机-A' },
-      { type: 'agg_switch',   x: 600, y: 320, name: '汇聚交换机-B' },
-      { type: 'acc_switch',   x: 100, y: 460, name: '接入交换机-1' },
-      { type: 'acc_switch',   x: 300, y: 460, name: '接入交换机-2' },
-      { type: 'acc_switch',   x: 500, y: 460, name: '接入交换机-3' },
-      { type: 'acc_switch',   x: 700, y: 460, name: '接入交换机-4' },
-      { type: 'pc',           x: 50,  y: 580, name: 'PC-01' },
-      { type: 'pc',           x: 150, y: 580, name: 'PC-02' },
-      { type: 'pc',           x: 250, y: 580, name: 'PC-03' },
-      { type: 'pc',           x: 550, y: 580, name: 'PC-04' },
-      { type: 'pc',           x: 650, y: 580, name: 'PC-05' },
-      { type: 'server',       x: 750, y: 580, name: '文件服务器' },
+      { type: 'router',       x: 600, y: 72,  name: '出口路由器' },
+      { type: 'firewall',     x: 600, y: 192, name: '边界防火墙' },
+      { type: 'core_switch',  x: 600, y: 312, name: '核心交换机' },
+      { type: 'agg_switch',   x: 456, y: 432, name: '汇聚交换机-A' },
+      { type: 'agg_switch',   x: 744, y: 432, name: '汇聚交换机-B' },
+      { type: 'acc_switch',   x: 384, y: 552, name: '接入交换机-1' },
+      { type: 'acc_switch',   x: 528, y: 552, name: '接入交换机-2' },
+      { type: 'acc_switch',   x: 672, y: 552, name: '接入交换机-3' },
+      { type: 'acc_switch',   x: 816, y: 552, name: '接入交换机-4' },
+      { type: 'dumb_switch',  x: 816, y: 672, name: '傻瓜交换机-1' },
+      { type: 'pc',           x: 312, y: 792, name: 'PC-01' },
+      { type: 'pc',           x: 456, y: 792, name: 'PC-02' },
+      { type: 'pc',           x: 528, y: 792, name: 'PC-03' },
+      { type: 'pc',           x: 672, y: 792, name: 'PC-04' },
+      { type: 'pc',           x: 744, y: 792, name: 'PC-05' },
+      { type: 'pc',           x: 888, y: 792, name: 'PC-06' },
+      { type: 'server',       x: 600, y: 792, name: '文件服务器' },
     ],
     links: [
-      { from: 0, to: 1 },
-      { from: 1, to: 2 }, { from: 1, to: 3 },
-      { from: 2, to: 4 }, { from: 2, to: 5 },
-      { from: 3, to: 6 }, { from: 3, to: 7 },
-      { from: 4, to: 8 }, { from: 4, to: 9 },
-      { from: 5, to: 10 },
-      { from: 6, to: 11 }, { from: 6, to: 12 },
+      { from: 0, to: 1 }, { from: 1, to: 2 },
+      { from: 2, to: 3 }, { from: 2, to: 4 },
+      { from: 3, to: 5 }, { from: 3, to: 6 },
+      { from: 4, to: 7 }, { from: 4, to: 8 },
+      { from: 5, to: 10 }, { from: 5, to: 11 },
+      { from: 6, to: 12 }, { from: 6, to: 16 },
       { from: 7, to: 13 },
+      { from: 8, to: 9 },
+      { from: 9, to: 14 }, { from: 9, to: 15 },
     ],
   },
   'surveillance': {
     label: '监控网络',
-    desc: '路由器 + 接入交换机 + 摄像头 + NVR',
+    desc: '路由器 + 防火墙 + 接入交换机 + 傻瓜 PoE 交换机 + 摄像头 + NVR',
     nodes: [
-      { type: 'router',      x: 400, y: 60,  name: '出口路由器' },
-      { type: 'acc_switch',  x: 400, y: 200, name: '监控交换机' },
-      { type: 'nvr',         x: 200, y: 340, name: 'NVR-主控' },
-      { type: 'camera',      x: 50,  y: 480, name: '摄像头-01' },
-      { type: 'camera',      x: 180, y: 480, name: '摄像头-02' },
-      { type: 'camera',      x: 310, y: 480, name: '摄像头-03' },
-      { type: 'camera',      x: 440, y: 480, name: '摄像头-04' },
-      { type: 'camera',      x: 570, y: 480, name: '摄像头-05' },
-      { type: 'camera',      x: 700, y: 480, name: '摄像头-06' },
+      { type: 'router',      x: 600, y: 72,  name: '出口路由器' },
+      { type: 'firewall',    x: 600, y: 192, name: '边界防火墙' },
+      { type: 'acc_switch',  x: 600, y: 312, name: '监控交换机' },
+      { type: 'nvr',         x: 456, y: 432, name: 'NVR-主控' },
+      { type: 'dumb_switch', x: 744, y: 432, name: '傻瓜PoE交换机' },
+      { type: 'camera',      x: 552, y: 552, name: '摄像头-01' },
+      { type: 'camera',      x: 648, y: 552, name: '摄像头-02' },
+      { type: 'camera',      x: 744, y: 552, name: '摄像头-03' },
+      { type: 'camera',      x: 840, y: 552, name: '摄像头-04' },
+      { type: 'camera',      x: 936, y: 552, name: '摄像头-05' },
+      { type: 'camera',      x: 1032, y: 552, name: '摄像头-06' },
     ],
     links: [
       { from: 0, to: 1 },
       { from: 1, to: 2 },
-      { from: 1, to: 3 }, { from: 1, to: 4 }, { from: 1, to: 5 },
-      { from: 1, to: 6 }, { from: 1, to: 7 }, { from: 1, to: 8 },
+      { from: 2, to: 3 }, { from: 2, to: 4 },
+      { from: 4, to: 5 }, { from: 4, to: 6 }, { from: 4, to: 7 },
+      { from: 4, to: 8 }, { from: 4, to: 9 }, { from: 4, to: 10 },
     ],
   },
   'office': {
     label: '办公网络',
-    desc: '路由器 + 汇聚/接入交换机 + PC + 服务器',
+    desc: '路由器 + 防火墙 + 汇聚/接入交换机 + PC + 服务器',
     nodes: [
-      { type: 'router',      x: 400, y: 60,  name: '出口路由器' },
-      { type: 'agg_switch',  x: 400, y: 200, name: '汇聚交换机' },
-      { type: 'acc_switch',  x: 200, y: 340, name: '接入交换机-A' },
-      { type: 'acc_switch',  x: 600, y: 340, name: '接入交换机-B' },
-      { type: 'pc',          x: 80,  y: 480, name: 'PC-01' },
-      { type: 'pc',          x: 200, y: 480, name: 'PC-02' },
-      { type: 'pc',          x: 320, y: 480, name: 'PC-03' },
-      { type: 'pc',          x: 520, y: 480, name: 'PC-04' },
-      { type: 'pc',          x: 640, y: 480, name: 'PC-05' },
-      { type: 'server',      x: 760, y: 480, name: '应用服务器' },
+      { type: 'router',      x: 600, y: 72,  name: '出口路由器' },
+      { type: 'firewall',    x: 600, y: 192, name: '边界防火墙' },
+      { type: 'agg_switch',  x: 600, y: 312, name: '汇聚交换机' },
+      { type: 'acc_switch',  x: 456, y: 432, name: '接入交换机-A' },
+      { type: 'acc_switch',  x: 744, y: 432, name: '接入交换机-B' },
+      { type: 'pc',          x: 312, y: 552, name: 'PC-01' },
+      { type: 'pc',          x: 456, y: 552, name: 'PC-02' },
+      { type: 'pc',          x: 600, y: 552, name: 'PC-03' },
+      { type: 'pc',          x: 744, y: 552, name: 'PC-04' },
+      { type: 'pc',          x: 888, y: 552, name: 'PC-05' },
+      { type: 'server',      x: 1032, y: 552, name: '应用服务器' },
     ],
     links: [
       { from: 0, to: 1 },
-      { from: 1, to: 2 }, { from: 1, to: 3 },
-      { from: 2, to: 4 }, { from: 2, to: 5 }, { from: 2, to: 6 },
-      { from: 3, to: 7 }, { from: 3, to: 8 }, { from: 3, to: 9 },
+      { from: 1, to: 2 },
+      { from: 2, to: 3 }, { from: 2, to: 4 },
+      { from: 3, to: 5 }, { from: 3, to: 6 }, { from: 3, to: 7 },
+      { from: 4, to: 8 }, { from: 4, to: 9 }, { from: 4, to: 10 },
     ],
   },
 };

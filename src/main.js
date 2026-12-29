@@ -243,7 +243,7 @@ function createWindow() {
     minWidth: MIN_WIN_WIDTH,
     minHeight: MIN_WIN_HEIGHT,
     backgroundColor: '#ffffff',
-    title: 'openshell 2.11 - 多协议终端与网络拓扑配置工具',
+    title: 'openshell 2.12 - 多协议终端与网络拓扑配置工具',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
@@ -277,8 +277,8 @@ function decodeTextBuffer(buf) {
 }
 
 /* ---------------- 窗口与对话框 ---------------- */
-const APP_VERSION = '2.11';
-ipcMain.handle('app:version', () => '2.11');
+const APP_VERSION = '2.12';
+ipcMain.handle('app:version', () => '2.12');
 /* 2.11 主题同步：主窗口切昼夜主题时记录，并推送给已打开的拓扑窗口 */
 let currentTheme = 'light';
 ipcMain.on('ui:setTheme', (_event, theme) => {
@@ -1328,7 +1328,7 @@ function openTopologyWindow() {
   topologyWindow = new BrowserWindow({
     width: 1500,
     height: 960,
-    title: 'openshell 2.11 · 网络拓扑配置工具',
+    title: 'openshell 2.12 · 网络拓扑配置工具',
     backgroundColor: currentTheme === 'dark' ? '#14161a' : '#f4f4f0',
     webPreferences: {
       preload: path.join(__dirname, 'topology', 'preload.js'),

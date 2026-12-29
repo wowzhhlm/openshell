@@ -84,6 +84,9 @@ const CmdTpl = (function() {
     if (vendor === 'endpoint' || deviceClass === 'endpoint') {
       return '# [跳过] ' + ((config && config.name) || '终端设备') + ' — 终端/监控设备无需生成 CLI 命令。\n';
     }
+    if (vendor === 'unmanaged' || deviceClass === 'unmanaged') {
+      return '# [跳过] ' + ((config && config.name) || '非网管设备') + ' — 非网管设备（傻瓜交换机）即插即用，无需生成 CLI 命令。\n';
+    }
     const fn = _lookup(vendor, deviceClass);
     if (!fn) {
       return '# 错误: 未找到匹配的命令模板\n' +
@@ -106,6 +109,9 @@ const CmdTpl = (function() {
     if (vendor === 'endpoint' || deviceClass === 'endpoint') {
       return '# [跳过] ' + ((config && config.name) || '终端设备') + ' — 终端/监控设备无需回滚。\n';
     }
+    if (vendor === 'unmanaged' || deviceClass === 'unmanaged') {
+      return '# [跳过] ' + ((config && config.name) || '非网管设备') + ' — 非网管设备（傻瓜交换机）无需回滚。\n';
+    }
     const fn = _lookupRollback(vendor, deviceClass);
     if (!fn) {
       return '# 错误: 未找到匹配的回滚模板\n# 厂商: ' + vendor + ' | 设备类别: ' + deviceClass + '\n';
@@ -124,7 +130,7 @@ const CmdTpl = (function() {
     analysis.devices.forEach(function(dev) {
       const vendor = dev.vendor || '';
       const dClass = DeviceClassMap[dev.type] || 'endpoint';
-      if (vendor === 'endpoint' || dClass === 'endpoint') return;
+      if (vendor === 'endpoint' || dClass === 'endpoint' || vendor === 'unmanaged' || dClass === 'unmanaged') return;
 
       const config = sanitizeConfig(buildEnhancedConfig(dev));
 

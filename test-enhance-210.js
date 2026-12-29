@@ -76,9 +76,9 @@ assert(!/\.cmd-tag\s*\{/.test(css) && !/\.cmd-tag\.oe/.test(css), '不应存在�
 assert(/\.cmd-popup \{[\s\S]*?max-width: min\(480px, calc\(100% - 12px\)\);/.test(css), '候选栏宽度应容纳命令名与简介');
 
 /* ---------- 4. 版本 ---------- */
-assert.strictEqual(pkg.version, '2.11.0', 'package.json 版本应为 2.11.0');
-assert(/<title>openshell 2\.11/.test(html), '页面标题应为 2.11');
-assert(/title: 'openshell 2\.11 - /.test(main) && /ipcMain\.handle\('app:version', \(\) => '2\.11'\)/.test(main), '主进程标题与版本应为 2.11');
-assert(/let ver = '2\.11';/.test(js) && /openshell 2\.11 · MIT · /.test(js), '渲染层版本应为 2.11');
+assert.strictEqual(pkg.version, '2.12.0', 'package.json 版本应为 2.12.0');
+assert(/<title>openshell 2\.12/.test(html), '页面标题应为 2.12');
+assert(/title: 'openshell 2\.12 - /.test(main) && /ipcMain\.handle\('app:version', \(\) => '2\.12'\)/.test(main), '主进程标题与版本应为 2.12');
+assert(/let ver = '2\.12';/.test(js) && /openshell 2\.12 · MIT · /.test(js), '渲染层版本应为 2.12');
 
 console.log('ENHANCE_210_ALL_PASS — 侧栏窗口级收放、不透明度可见生效、候选栏显示命令简介回归通过');

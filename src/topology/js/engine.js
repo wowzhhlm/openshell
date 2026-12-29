@@ -15,7 +15,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (root) {
   'use strict';
 
-  var VERSION = '2.0.0';
+  var VERSION = '2.1.0';
   var COMMUNITY_PLACEHOLDER = 'CHANGE_ME_RO_COMMUNITY';
   var PASSWORD_PLACEHOLDER = 'CHANGE_ME_STRONG_PASSWORD';
   var NTP_PLACEHOLDER = 'ntp.example.internal';
@@ -24,11 +24,11 @@
 
   /* ---------------- 厂商能力矩阵 ---------------- */
   var CAPABILITIES = {
-    huawei: { label: '华为 VRP', family: 'vrp', ospf: true, vrrp: true, hsrp: false, snmp: true, aaa: true, ntp: true, logging: true, portSecurity: true, isolate: true, lacp: true, dhcpRelay: true, nat: true, acl: true, loopback: true, saveCmd: 'save', enter: 'system-view', exit: 'return', showCmd: 'display current-configuration' },
-    h3c:    { label: 'H3C Comware', family: 'vrp', ospf: true, vrrp: true, hsrp: false, snmp: true, aaa: true, ntp: true, logging: true, portSecurity: true, isolate: true, lacp: true, dhcpRelay: true, nat: true, acl: true, loopback: true, saveCmd: 'save', enter: 'system-view', exit: 'return', showCmd: 'display current-configuration' },
-    cisco:  { label: '思科 IOS', family: 'ios', ospf: true, vrrp: false, hsrp: true, snmp: true, aaa: true, ntp: true, logging: true, portSecurity: true, isolate: true, lacp: true, dhcpRelay: true, nat: true, acl: true, loopback: true, saveCmd: 'write memory', enter: 'configure terminal', exit: 'end', showCmd: 'show running-config' },
-    ruijie: { label: '锐捷 RGOS', family: 'ios', ospf: true, vrrp: true, hsrp: false, snmp: true, aaa: true, ntp: true, logging: true, portSecurity: true, isolate: true, lacp: true, dhcpRelay: true, nat: true, acl: true, loopback: true, saveCmd: 'write memory', enter: 'configure terminal', exit: 'end', showCmd: 'show running-config' },
-    tplink: { label: 'TP-Link', family: 'ios', ospf: false, vrrp: false, hsrp: false, snmp: true, aaa: true, ntp: true, logging: true, portSecurity: false, isolate: false, lacp: false, dhcpRelay: false, nat: false, acl: false, loopback: true, saveCmd: 'write memory', enter: 'configure', exit: 'end', showCmd: 'show running-config' }
+    huawei: { label: '华为 VRP', family: 'vrp', fwStyle: 'usg', ospf: true, vrrp: true, hsrp: false, snmp: true, aaa: true, ntp: true, logging: true, portSecurity: true, isolate: true, lacp: true, dhcpRelay: true, nat: true, acl: true, loopback: true, saveCmd: 'save', enter: 'system-view', exit: 'return', showCmd: 'display current-configuration' },
+    h3c:    { label: 'H3C Comware', family: 'vrp', fwStyle: 'comware', ospf: true, vrrp: true, hsrp: false, snmp: true, aaa: true, ntp: true, logging: true, portSecurity: true, isolate: true, lacp: true, dhcpRelay: true, nat: true, acl: true, loopback: true, saveCmd: 'save', enter: 'system-view', exit: 'return', showCmd: 'display current-configuration' },
+    cisco:  { label: '思科 IOS', family: 'ios', fwStyle: '', ospf: true, vrrp: false, hsrp: true, snmp: true, aaa: true, ntp: true, logging: true, portSecurity: true, isolate: true, lacp: true, dhcpRelay: true, nat: true, acl: true, loopback: true, saveCmd: 'write memory', enter: 'configure terminal', exit: 'end', showCmd: 'show running-config' },
+    ruijie: { label: '锐捷 RGOS', family: 'ios', fwStyle: '', ospf: true, vrrp: true, hsrp: false, snmp: true, aaa: true, ntp: true, logging: true, portSecurity: true, isolate: true, lacp: true, dhcpRelay: true, nat: true, acl: true, loopback: true, saveCmd: 'write memory', enter: 'configure terminal', exit: 'end', showCmd: 'show running-config' },
+    tplink: { label: 'TP-Link', family: 'ios', fwStyle: '', ospf: false, vrrp: false, hsrp: false, snmp: true, aaa: true, ntp: true, logging: true, portSecurity: false, isolate: false, lacp: false, dhcpRelay: false, nat: false, acl: false, loopback: true, saveCmd: 'write memory', enter: 'configure', exit: 'end', showCmd: 'show running-config' }
   };
 
   /* ---------------- 基础工具 ---------------- */
@@ -498,6 +498,78 @@
   }
   function validLinkPort(p) { return String(p == null ? '' : p).trim(); }
 
+  /* ---------------- 防火墙安全域与策略（华为 USG / H3C SecPath） ---------------- */
+  function fwIfaceOf(d, link) {
+    var p = validLinkPort(link && link.localPort) || '1';
+    return String(d.phys(p)).replace(/^interface\s+/i, '');
+  }
+  function emitFirewallPolicy(vendor, caps, d, em, cfg) {
+    var style = caps.fwStyle || '';
+    em.root();
+    if (!style) {
+      em.note('防火墙：' + (caps.label || vendor) + ' 的安全域/策略命令与路由器不同，请按具体型号配置；以上为接口、路由与基线部分');
+      return;
+    }
+    var untrust = [], trust = [];
+    function push(arr, v) { if (v && arr.indexOf(v) < 0) arr.push(v); }
+    (cfg.uplinks || []).forEach(function (l) { push(untrust, fwIfaceOf(d, l)); });
+    (cfg.downlinks || []).forEach(function (l) { push(trust, fwIfaceOf(d, l)); });
+    (cfg.peerDevices || []).forEach(function (l) { push(l.peerType === 'router' ? untrust : trust, fwIfaceOf(d, l)); });
+    if (!untrust.length && !trust.length) {
+      em.note('防火墙：未检测到上下行物理链路，未生成安全域绑定（请连线后重新生成）');
+      return;
+    }
+    em.note('防火墙安全域与安全策略：默认拒绝，仅放行 trust → untrust' + (style === 'usg' ? '（华为 USG 语法）' : '（H3C SecPath 语法）'));
+    em.root();
+    if (style === 'usg') {
+      if (trust.length) {
+        em.section('firewall zone trust');
+        trust.forEach(function (i) { em.line('add interface ' + i); });
+        em.inv('firewall zone trust', trust.map(function (i) { return 'undo add interface ' + i; }));
+        em.root();
+      }
+      if (untrust.length) {
+        em.section('firewall zone untrust');
+        untrust.forEach(function (i) { em.line('add interface ' + i); });
+        em.inv('firewall zone untrust', untrust.map(function (i) { return 'undo add interface ' + i; }));
+        em.root();
+      }
+      if (trust.length) {
+        em.section('security-policy');
+        em.line('rule name trust_to_untrust');
+        em.line(' source-zone trust');
+        em.line(' destination-zone untrust');
+        em.line(' action permit');
+        em.inv('security-policy', ['undo rule name trust_to_untrust']);
+        em.root();
+      }
+      if (!untrust.length) em.note('提示：未检测到通向路由器的上行链路，策略仅绑定 trust 域，请核对 untrust 接口');
+    } else if (style === 'comware') {
+      if (trust.length) {
+        em.section('security-zone trust');
+        trust.forEach(function (i) { em.line('import interface ' + i); });
+        em.inv('security-zone trust', trust.map(function (i) { return 'undo import interface ' + i; }));
+        em.root();
+      }
+      if (untrust.length) {
+        em.section('security-zone untrust');
+        untrust.forEach(function (i) { em.line('import interface ' + i); });
+        em.inv('security-zone untrust', untrust.map(function (i) { return 'undo import interface ' + i; }));
+        em.root();
+      }
+      if (trust.length) {
+        em.section('security-policy ip');
+        em.line('rule name trust_to_untrust');
+        em.line(' source-zone trust');
+        em.line(' destination-zone untrust');
+        em.line(' action pass');
+        em.inv('security-policy ip', ['undo rule name trust_to_untrust']);
+        em.root();
+      }
+      if (!untrust.length) em.note('提示：未检测到通向路由器的上行链路，策略仅绑定 trust 域，请核对 untrust 接口');
+    }
+  }
+
   function renderDevice(vendor, kind, cfg) {
     var d = dialectOf(vendor);
     if (!d) {
@@ -506,6 +578,7 @@
     var caps = CAPABILITIES[vendor] || {};
     var em = new Emitter(d);
     var isSwitch = kind === 'switch';
+    var isFirewall = kind === 'firewall';
     var isL3 = isSwitch ? ((cfg.switchLayer || 'l3') === 'l3') : true;
     var f = cfg.features || {};
     var ip = clean(cfg.ip), mask = isValidIpv4(cfg.mask) ? cfg.mask : '255.255.255.0';
@@ -887,6 +960,9 @@
       }
     }
 
+    /* ---- 防火墙安全域与策略 ---- */
+    if (isFirewall) emitFirewallPolicy(vendor, caps, d, em, cfg);
+
     /* ---- 安全基线 ---- */
     if (f.sec_baseline) {
       em.note('安全基线：本地管理员 / NTP / 日志 / 会话超时（占位口令请替换为强口令）');
@@ -987,7 +1063,7 @@
     var tpl = (typeof CmdTpl !== 'undefined' && CmdTpl && CmdTpl.register) ? CmdTpl : (root && root.CmdTpl);
     if (!tpl || !tpl.register) return false;
     Object.keys(CAPABILITIES).forEach(function (vendor) {
-      ['router', 'switch'].forEach(function (kind) {
+      ['router', 'switch', 'firewall'].forEach(function (kind) {
         var fn = function (cfg) { return renderDevice(vendor, kind, cfg).forward; };
         var rfn = function (cfg) { return renderDevice(vendor, kind, cfg).rollback; };
         tpl.register(vendor, kind, fn);
@@ -1022,7 +1098,7 @@
     prefixToMask: prefixToMask,
     networkOf: networkOf,
     capabilitiesFor: function (vendor, kind) {
-      return !!(CAPABILITIES[vendor] && (kind === 'router' || kind === 'switch'));
+      return !!(CAPABILITIES[vendor] && (kind === 'router' || kind === 'switch' || kind === 'firewall'));
     }
   };
 

@@ -135,6 +135,50 @@ G6.registerNode('acc_switch', {
   getAnchorPoints: function() { return [[0.3,0],[0.5,0],[0.7,0],[0.3,1],[0.5,1],[0.7,1],[0,0.5],[1,0.5]]; },
 }, 'single-shape');
 
+// --- 防火墙 (安全机箱: 砖墙纹理 + 安全域指示) ---
+G6.registerNode('firewall', {
+  draw: function(cfg, group) {
+    var w = 96, h = 56, r = 4;
+    var key = group.addShape('rect', { attrs: { x: 0, y: 0, width: w, height: h, radius: r, fill: '#7F1D1D', stroke: '#450A0A', lineWidth: 2, cursor: 'move' }, name: 'body' });
+    group.addShape('rect', { attrs: { x: 5, y: 5, width: w - 10, height: h - 10, radius: 2, fill: '#991B1B', stroke: '#6B1414', lineWidth: 1 }, name: 'panel' });
+    // 砖墙纹理 (3 行, 交错砌缝)
+    for (var row = 0; row < 3; row++) {
+      var y = 9 + row * 13;
+      var offset = (row % 2) ? 11 : 0;
+      for (var col = 0; col < 5; col++) {
+        var bx = 8 + offset + col * 16;
+        if (bx + 13 > w - 6) continue;
+        group.addShape('rect', { attrs: { x: bx, y: y, width: 13, height: 10, radius: 1, fill: '#B91C1C', stroke: '#5B1111', lineWidth: 0.8 }, name: 'brick-' + row + '-' + col });
+      }
+    }
+    // 安全域指示 (绿灯=trust / 橙灯=untrust)
+    group.addShape('circle', { attrs: { x: w - 12, y: 10, r: 2.5, fill: '#10B981', stroke: null }, name: 'led-trust' });
+    group.addShape('circle', { attrs: { x: w - 12, y: 19, r: 2.5, fill: '#F59E0B', stroke: null }, name: 'led-untrust' });
+    _addNodeLabels(group, cfg, 96, 56);
+    return key;
+  },
+  getAnchorPoints: function() { return [[0.25,0],[0.5,0],[0.75,0],[0.25,1],[0.5,1],[0.75,1],[0,0.5],[1,0.5]]; },
+}, 'single-shape');
+
+// --- 傻瓜交换机 (非网管: 灰壳 + 端口 + 无管理标识) ---
+G6.registerNode('dumb_switch', {
+  draw: function(cfg, group) {
+    var w = 76, h = 42, r = 3;
+    var key = group.addShape('rect', { attrs: { x: 0, y: 0, width: w, height: h, radius: r, fill: '#475569', stroke: '#1E293B', lineWidth: 2, cursor: 'move' }, name: 'body' });
+    group.addShape('rect', { attrs: { x: 4, y: 4, width: w - 8, height: h - 16, radius: 2, fill: '#64748B', stroke: '#475569', lineWidth: 1 }, name: 'panel' });
+    // 固定端口 (1 行 × 8)
+    for (var col = 0; col < 8; col++) {
+      group.addShape('rect', { attrs: { x: 7 + col * 8.5, y: 7, width: 6, height: 12, radius: 1, fill: '#1E293B', stroke: '#94A3B8', lineWidth: 0.5 }, name: 'port-' + col });
+    }
+    // 仅电源灯, 无 SYS 管理灯
+    group.addShape('circle', { attrs: { x: 10, y: h - 7, r: 2.2, fill: '#10B981', stroke: null }, name: 'led-pwr' });
+    group.addShape('text', { attrs: { x: 18, y: h - 7, text: '非网管', fill: '#CBD5E1', fontSize: 7, fontFamily: 'Segoe UI,PingFang SC,Microsoft YaHei,sans-serif', textAlign: 'left', textBaseline: 'middle' }, name: 'dumb-tag' });
+    _addNodeLabels(group, cfg, 76, 42);
+    return key;
+  },
+  getAnchorPoints: function() { return [[0.3,0],[0.5,0],[0.7,0],[0.3,1],[0.5,1],[0.7,1],[0,0.5],[1,0.5]]; },
+}, 'single-shape');
+
 // --- PC ---
 G6.registerNode('pc', {
   draw: function(cfg, group) {
@@ -225,6 +269,151 @@ let undoStack = [];
 var MAX_UNDO = 30;
 var _connecting = null;      // { nodeId, nodeItem } — 连线模式下已选源节点
 var _ctxTarget = null;       // 右键菜单触发节点
+var _suppressUndo = false;   // 批量更新（自动对齐）时抑制逐次入栈
+
+/* ============================================================
+   画布网格背景 — 与 G6 视口缩放/平移同步 (theme.css 的 --grid-line)
+   ============================================================ */
+var _topoGridCanvas = null;
+var _topoGridRaf = null;
+var _topoGridRetry = 0;
+var _topoGridRO = null;
+
+function _gridSize() {
+  return (typeof TopoLayout !== 'undefined' && TopoLayout.GRID) ? TopoLayout.GRID : 24;
+}
+function _snap(v) {
+  return (typeof TopoLayout !== 'undefined' && TopoLayout.snap) ? TopoLayout.snap(v) : Math.round((Number(v) || 0) / 24) * 24;
+}
+
+function setupTopoGrid(g) {
+  var container = document.getElementById('diagram-container');
+  if (!container) return;
+  try { if (getComputedStyle(container).position === 'static') container.style.position = 'relative'; } catch (e) {}
+  var c = document.getElementById('topo-grid-canvas');
+  if (!c) {
+    c = document.createElement('canvas');
+    c.id = 'topo-grid-canvas';
+    c.setAttribute('aria-hidden', 'true');
+    c.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;z-index:0;pointer-events:none;';
+    container.insertBefore(c, container.firstChild);
+  }
+  _topoGridCanvas = c;
+  // G6 自己的画布层置于网格之上
+  Array.prototype.forEach.call(container.children, function (ch) {
+    if (ch === c) return;
+    ch.style.position = 'relative';
+    ch.style.zIndex = '1';
+  });
+  if (g && !g.__gridBound) {
+    g.__gridBound = true;
+    g.on('viewportchange', scheduleTopoGrid);
+    g.on('afterrender', scheduleTopoGrid);
+    g.on('afterlayout', scheduleTopoGrid);
+  }
+  // 容器尺寸变化（窗口首次显示 / 拖动窗口 / 面板折叠）时重绘网格
+  if (!_topoGridRO && typeof ResizeObserver === 'function') {
+    try {
+      _topoGridRO = new ResizeObserver(function () { scheduleTopoGrid(); });
+      _topoGridRO.observe(container);
+    } catch (e2) { _topoGridRO = null; }
+  }
+  scheduleTopoGrid();
+}
+
+function scheduleTopoGrid() {
+  if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') { drawTopoGrid(); return; }
+  if (_topoGridRaf) return;
+  _topoGridRaf = window.requestAnimationFrame(function () { _topoGridRaf = null; drawTopoGrid(); });
+}
+
+function drawTopoGrid() {
+  var g = graph;
+  var c = _topoGridCanvas;
+  if (!g || g.destroyed || !c) return;
+  var container = document.getElementById('diagram-container');
+  if (!container) return;
+  var w = container.clientWidth || 0, h = container.clientHeight || 0;
+  if (!w || !h) {
+    // 首次加载时窗口可能尚未完成布局：短暂重试，避免网格背景空白
+    if (_topoGridRetry < 20) {
+      _topoGridRetry++;
+      setTimeout(function () { scheduleTopoGrid(); }, 50);
+    }
+    return;
+  }
+  _topoGridRetry = 0;
+  var dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+    c.width = Math.round(w * dpr);
+    c.height = Math.round(h * dpr);
+  }
+  var ctx = c.getContext && c.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  var light = _tpVar('--grid-line', 'rgba(15,23,42,.07)');
+  var strong = _tpVar('--grid-line-strong', 'rgba(15,23,42,.14)');
+  var zoom = (g.getZoom ? g.getZoom() : 1) || 1;
+  var step = _gridSize() * zoom;
+  if (!isFinite(step) || step < 4) return;
+  var origin = g.getCanvasByPoint ? g.getCanvasByPoint(0, 0) : { x: 0, y: 0 };
+  var drawMinor = step >= 7;
+  var majorEvery = 5;
+  var k, px, isMajor;
+
+  ctx.lineWidth = 1;
+  var firstKx = Math.ceil(-origin.x / step), lastKx = Math.floor((w - origin.x) / step);
+  for (k = firstKx; k <= lastKx; k++) {
+    isMajor = (k % majorEvery === 0);
+    if (!drawMinor && !isMajor) continue;
+    px = Math.round(origin.x + k * step) + 0.5;
+    ctx.strokeStyle = isMajor ? strong : light;
+    ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke();
+  }
+  var firstKy = Math.ceil(-origin.y / step), lastKy = Math.floor((h - origin.y) / step);
+  for (k = firstKy; k <= lastKy; k++) {
+    isMajor = (k % majorEvery === 0);
+    if (!drawMinor && !isMajor) continue;
+    px = Math.round(origin.y + k * step) + 0.5;
+    ctx.strokeStyle = isMajor ? strong : light;
+    ctx.beginPath(); ctx.moveTo(0, px); ctx.lineTo(w, px); ctx.stroke();
+  }
+}
+
+function refreshTopoGrid() {
+  if (typeof window !== 'undefined' && window.requestAnimationFrame) scheduleTopoGrid();
+  else drawTopoGrid();
+}
+
+/* ============================================================
+   自动对齐 — 按设备角色分层并把所有节点吸附到网格
+   ============================================================ */
+function autoLayoutGraph(g) {
+  if (!g || g.destroyed || typeof TopoLayout === 'undefined') return null;
+  var nodes = g.getNodes().map(function (n) {
+    var m = n.getModel();
+    return { id: m.id, type: (m.data && m.data.type) || m.type };
+  });
+  if (!nodes.length) return null;
+  var edges = g.getEdges().map(function (e) { var m = e.getModel(); return { source: m.source, target: m.target }; });
+  var layout = TopoLayout.computeLayeredLayout(nodes, edges);
+  _suppressUndo = true;
+  try {
+    nodes.forEach(function (n) {
+      var p = layout.positions[n.id];
+      if (!p) return;
+      var item = g.findById(n.id);
+      if (item) g.updateItem(item, { x: p.x, y: p.y });
+    });
+  } finally { _suppressUndo = false; }
+  try { g.fitView(40); } catch (e) {}
+  try { updateStatusBarG6(g); } catch (e2) {}
+  pushUndo(g);
+  scheduleTopoGrid();
+  return layout;
+}
 
 /* ============================================================
    G6 Graph 实例
@@ -266,8 +455,20 @@ function createGraph(divId) {
     },
   });
 
+  // --- 网格背景与视口同步 ---
+  setupTopoGrid(g);
+
   // --- 事件 ---
   g.on('node:click',      function(evt) { _onNodeClick(evt.item, evt); });
+  g.on('node:dragend',    function(evt) {
+    var item = evt.item;
+    if (!item) return;
+    var m = item.getModel();
+    var sx = _snap(m.x), sy = _snap(m.y);
+    if (sx !== m.x || sy !== m.y) {
+      try { g.updateItem(item, { x: sx, y: sy }); } catch (e) {}
+    }
+  });
   g.on('node:dblclick',   function(evt) { evt.preventDefault(); if (_connecting && _connecting.nodeItem === evt.item) { _exitConnectingMode(); } else { _enterConnectingMode(evt.item); } });
   g.on('canvas:click',    function()     { _exitConnectingMode(); _clearAllSelection(); onNodeClick(null); });
   g.on('node:contextmenu',function(evt) { _showCtxMenu(evt); });
@@ -282,7 +483,7 @@ function createGraph(divId) {
   window.addEventListener('resize', function() {
     if (!g || g.destroyed) return;
     var c = document.getElementById(divId);
-    if (c) g.changeSize(c.offsetWidth, c.offsetHeight);
+    if (c) { g.changeSize(c.offsetWidth, c.offsetHeight); scheduleTopoGrid(); }
   });
 
   return g;
@@ -346,16 +547,16 @@ function _showCtxMenu(evt) {
   var m = nodeItem.getModel();
   var d = m.data || {};
   var isSw = (d.type === 'core_switch' || d.type === 'agg_switch' || d.type === 'acc_switch');
-  var isEndpoint = (d.type === 'pc' || d.type === 'server' || d.type === 'camera' || d.type === 'nvr');
+  var isCliFree = (d.type === 'pc' || d.type === 'server' || d.type === 'camera' || d.type === 'nvr' || d.type === 'dumb_switch' || d.vendor === 'endpoint' || d.vendor === 'unmanaged');
   var isL3 = isSw && (d.switchLayer || DefaultSwitchLayer[d.type]) === 'l3';
 
   // L3 交换机显示"配置 VLAN"
   var vlanItem = document.getElementById('ctx-vlan');
   if (vlanItem) vlanItem.style.display = isL3 ? '' : 'none';
 
-  // 终端设备隐藏"生成命令"
+  // 终端 / 非网管设备隐藏"生成命令"
   var genItem = document.getElementById('ctx-generate');
-  if (genItem) genItem.style.display = isEndpoint ? 'none' : '';
+  if (genItem) genItem.style.display = isCliFree ? 'none' : '';
 
   menu.style.display = 'block';
   menu.style.left = evt.clientX + 'px';
@@ -446,6 +647,12 @@ function generateForNode(nodeItem) {
   if (data.vendor === 'endpoint' || isEndpointDevice(data.type)) {
     var ta = document.getElementById('cmd-output');
     if (ta) { ta.value = '# [跳过] ' + (data.name || m.label || '终端设备') + ' — 终端/监控设备无需生成 CLI 命令。\n'; }
+    return;
+  }
+  // 非网管设备（傻瓜交换机）无需命令
+  if (data.vendor === 'unmanaged' || isUnmanagedDevice(data.type)) {
+    var ta2 = document.getElementById('cmd-output');
+    if (ta2) { ta2.value = '# [跳过] ' + (data.name || m.label || '傻瓜交换机') + ' — 非网管设备（傻瓜交换机）即插即用，无需生成 CLI 命令。\n'; }
     return;
   }
 
@@ -736,7 +943,7 @@ function updateNodeFromPanel(prop, value) {
 function afterChange(g) {
   if (!g || g.destroyed) return;
   updateStatusBarG6(g);
-  pushUndo(g);
+  if (!_suppressUndo) pushUndo(g);
   if (typeof updateConnectionList === 'function') updateConnectionList();
 }
 
@@ -794,7 +1001,7 @@ function initPaletteDrag() {
     var id = nextId();
     var nd = createNodeData(devType, id);
     var label = buildNodeDisplayLabel(nd);
-    graph.addItem('node', { id: id, type: devType, x: point.x, y: point.y, label: label, data: nd });
+    graph.addItem('node', { id: id, type: devType, x: _snap(point.x), y: _snap(point.y), label: label, data: nd });
   });
 }
 
@@ -879,44 +1086,34 @@ function exportDiagram(g) {
   return JSON.stringify(out, null, 2);
 }
 
-/** 把规范化拓扑（devices / edges）渲染到画布：分层布局 + 字段回填 */
+/** 把规范化拓扑（devices / edges）渲染到画布：网格分层布局 + 字段回填 */
 function applyTopologyToGraph(g, rawTopology) {
   if (!g) return null;
   var t = (typeof SmartConfig !== 'undefined' && SmartConfig.normalize) ? SmartConfig.normalize(rawTopology) : rawTopology;
   var devices = (t && t.devices) || [];
   var edgesIn = (t && (t.edges || t.links)) || [];
-  var levelY = { router: 70, core_switch: 200, agg_switch: 330, acc_switch: 460, switch: 330, pc: 600, server: 600, camera: 600, nvr: 600 };
-  var groups = {};
-  devices.forEach(function(d) {
-    var lv = levelY[d.type] != null ? levelY[d.type] : 600;
-    (groups[lv] = groups[lv] || []).push(d);
-  });
-  var idMap = {}, nodes = [];
-  Object.keys(groups).map(Number).sort(function(a, b) { return a - b; }).forEach(function(y) {
-    var arr = groups[y], n = arr.length;
-    var gap = Math.max(110, Math.min(190, 1000 / Math.max(n, 1)));
-    var startX = 540 - (n - 1) * gap / 2;
-    arr.forEach(function(d, i) {
-      var id = String(d.id || ('n' + (nodes.length + 1)));
-      while (idMap[id] && idMap[id] !== id) id = id + '_';
-      idMap[d.id] = id; idMap[d.name] = id;
-      var data = {
-        key: id, category: d.type, type: d.type, name: d.name,
-        vendor: d.vendor || ((typeof isEndpointDevice === 'function' && isEndpointDevice(d.type)) ? 'endpoint' : ''),
-        ip: d.ip || '', gateway: d.gateway || '', mask: d.mask || '255.255.255.0',
-        vlan: d.vlan || '', ports: d.ports || 0,
-        switchLayer: d.switchLayer || '',
-        customVlans: (d.customVlans || []).map(function(v) { return { id: String(v.id || ''), name: v.name || '', desc: v.desc || '', ip: v.ip || '', mask: v.mask || '' }; }),
-        loopback: d.loopback || '', snmpCommunity: d.snmpCommunity || '',
-        adminUser: d.adminUser || '', adminPassword: d.adminPassword || '',
-        ntpServer: d.ntpServer || '', logHost: d.logHost || '', routerId: d.routerId || '',
-        dhcpRelayServer: d.dhcpRelayServer || '', features: d.features || {}
-      };
-      if (typeof FeatureList !== 'undefined') {
-        FeatureList.forEach(function(f) { data['feature_' + f.slug] = !!(d.features && d.features[f.slug]); });
-      }
-      nodes.push({ id: id, type: d.type, x: startX + i * gap, y: y, label: buildNodeDisplayLabel(data), data: data });
-    });
+  var idMap = {}, nodes = [], layNodes = [];
+  devices.forEach(function(d, i) {
+    var id = String(d.id || ('n' + (i + 1)));
+    while (idMap[id] && idMap[id] !== id) id = id + '_';
+    idMap[d.id] = id; idMap[d.name] = id;
+    layNodes.push({ id: id, type: d.type });
+    var data = {
+      key: id, category: d.type, type: d.type, name: d.name,
+      vendor: d.vendor || ((typeof isUnmanagedDevice === 'function' && isUnmanagedDevice(d.type)) ? 'unmanaged' : ((typeof isEndpointDevice === 'function' && isEndpointDevice(d.type)) ? 'endpoint' : '')),
+      ip: d.ip || '', gateway: d.gateway || '', mask: d.mask || '255.255.255.0',
+      vlan: d.vlan || '', ports: d.ports || 0,
+      switchLayer: d.switchLayer || '',
+      customVlans: (d.customVlans || []).map(function(v) { return { id: String(v.id || ''), name: v.name || '', desc: v.desc || '', ip: v.ip || '', mask: v.mask || '' }; }),
+      loopback: d.loopback || '', snmpCommunity: d.snmpCommunity || '',
+      adminUser: d.adminUser || '', adminPassword: d.adminPassword || '',
+      ntpServer: d.ntpServer || '', logHost: d.logHost || '', routerId: d.routerId || '',
+      dhcpRelayServer: d.dhcpRelayServer || '', features: d.features || {}
+    };
+    if (typeof FeatureList !== 'undefined') {
+      FeatureList.forEach(function(f) { data['feature_' + f.slug] = !!(d.features && d.features[f.slug]); });
+    }
+    nodes.push({ id: id, type: d.type, x: 0, y: 0, label: buildNodeDisplayLabel(data), data: data });
   });
   var edges = [];
   edgesIn.forEach(function(e, i) {
@@ -930,12 +1127,22 @@ function applyTopologyToGraph(g, rawTopology) {
       data: { fromPort: lp != null && lp !== '' ? lp : '', toPort: rp != null && rp !== '' ? rp : '', linkType: dd.linkType || dd.type || 'copper' }
     });
   });
+  // 网格分层布局：设备按 路由器→防火墙→核心→汇聚→接入→傻瓜交换机→终端 分行，坐标全部落在 24px 网格上
+  if (typeof TopoLayout !== 'undefined') {
+    var layEdges = edges.map(function(e) { return { source: e.source, target: e.target }; });
+    var layout = TopoLayout.computeLayeredLayout(layNodes, layEdges);
+    nodes.forEach(function(n) {
+      var p = layout.positions[n.id];
+      if (p) { n.x = p.x; n.y = p.y; }
+    });
+  }
   g.changeData({ nodes: nodes, edges: edges });
   try { if (typeof setMaxId === 'function') setMaxId(nodes); } catch (e) {}
   try { g.fitView(40); } catch (e2) {}
   try { if (typeof updateStatusBarG6 === 'function') updateStatusBarG6(g); } catch (e3) {}
   undoStack = [];
   try { if (typeof pushUndo === 'function') pushUndo(g); } catch (e4) {}
+  scheduleTopoGrid();
   return { nodes: nodes.length, edges: edges.length };
 }
 
@@ -966,8 +1173,9 @@ function loadPreset(g, presetKey) {
   var nd = [];
   preset.nodes.forEach(function(n) {
     var id = nextId(), def = DeviceTypeDefs[n.type] || DeviceTypeDefs['pc'];
-    var nodeData = { type: n.type, name: n.name || def.label, vendor: isEndpointDevice(n.type) ? 'endpoint' : '', ip:'', gateway:'', mask:'255.255.255.0', vlan:'', ports: def.defaultPorts };
-    nd.push({ id: id, type: n.type, x: n.x, y: n.y, label: buildNodeDisplayLabel(nodeData), data: nodeData });
+    var nodeData = { type: n.type, name: n.name || def.label, vendor: isUnmanagedDevice(n.type) ? 'unmanaged' : (isEndpointDevice(n.type) ? 'endpoint' : ''), ip:'', gateway:'', mask:'255.255.255.0', vlan:'', ports: def.defaultPorts };
+    if (DefaultSwitchLayer[n.type]) nodeData.switchLayer = DefaultSwitchLayer[n.type];
+    nd.push({ id: id, type: n.type, x: _snap(n.x), y: _snap(n.y), label: buildNodeDisplayLabel(nodeData), data: nodeData });
   });
   var ed = [];
   preset.links.forEach(function(l) { ed.push({ source: nd[l.from].id, target: nd[l.to].id, data: { linkType: 'copper' } }); });
@@ -1007,7 +1215,7 @@ function initG6(divId) {
         var c = document.getElementById(divId);
         if (!c) return;
         var w = c.clientWidth, h = c.clientHeight;
-        if (w > 0 && h > 0) { try { graph.changeSize(w, h); } catch (e) {} }
+        if (w > 0 && h > 0) { try { graph.changeSize(w, h); } catch (e) {} scheduleTopoGrid(); }
       }, 80);
     });
   }

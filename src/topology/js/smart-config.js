@@ -86,11 +86,19 @@
   function isEndpoint(type) {
     return ['pc', 'server', 'camera', 'nvr', 'endpoint'].indexOf(String(type)) >= 0;
   }
+  function isUnmanaged(type) {
+    return String(type) === 'dumb_switch';
+  }
+  /** 免配置/不参与三层与链路一致性检查的设备（终端/监控 + 非网管傻瓜交换机） */
+  function isPassive(type) {
+    return isEndpoint(type) || isUnmanaged(type);
+  }
   function isSwitch(type) {
     return ['core_switch', 'agg_switch', 'acc_switch', 'switch'].indexOf(String(type)) >= 0;
   }
   function needManagementIp(d) {
-    return d.type === 'router' || d.type === 'core_switch' || d.switchLayer === 'l3' || d.isCore || d.isRoot;
+    if (!d || isPassive(d.type)) return false;
+    return d.type === 'router' || d.type === 'firewall' || d.type === 'core_switch' || d.switchLayer === 'l3' || d.isCore || d.isRoot;
   }
 
   function normalize(topology) {
@@ -184,15 +192,17 @@
 
   function summarize(topology) {
     var t = normalize(topology);
-    var s = { devices: t.devices.length, switches: 0, routers: 0, endpoints: 0,
+    var s = { devices: t.devices.length, switches: 0, routers: 0, firewalls: 0, unmanaged: 0, endpoints: 0,
               edges: t.edges.length, vlans: 0, withIp: 0, withoutVendor: 0 };
     var vlans = {};
     t.devices.forEach(function (d) {
       if (isSwitch(d.type)) s.switches++;
       else if (d.type === 'router') s.routers++;
+      else if (d.type === 'firewall') s.firewalls++;
+      if (isUnmanaged(d.type)) s.unmanaged++;
       if (isEndpoint(d.type)) s.endpoints++;
       if (d.ip) s.withIp++;
-      if (!isEndpoint(d.type) && !d.vendor) s.withoutVendor++;
+      if (!isPassive(d.type) && !d.vendor) s.withoutVendor++;
       if (d.vlan) vlans[d.vlan] = 1;
       d.customVlans.forEach(function (v) { if (v.id) vlans[v.id] = 1; });
       d.vlansOnDevice.forEach(function (v) { vlans[v] = 1; });
@@ -381,7 +391,7 @@
     // 三层设备管理 IP
     var cursor = opt.hostStart;
     t.devices.forEach(function (d) {
-      if (!needManagementIp(d) || d.ip || isEndpoint(d.type)) return;
+      if (!needManagementIp(d) || d.ip || isPassive(d.type)) return;
       var ip = nextFree(mgmt, cursor);
       if (!ip) return;
       reserve(ip);
@@ -417,7 +427,7 @@
     var byId = {}; t.devices.forEach(function (d) { byId[d.id] = d; });
     function isL3Device(d) {
       if (!d || isEndpoint(d.type)) return false;
-      return d.type === 'router' || d.type === 'l3_switch' ||
+      return d.type === 'router' || d.type === 'firewall' || d.type === 'l3_switch' ||
         (isSwitch(d.type) && (d.switchLayer === 'l3' || d.isCore || d.isRoot));
     }
     if (opt.allocateInterconnect) {
@@ -776,7 +786,7 @@
     var seenLink = {};
     t.edges.forEach(function (ed) {
       var a = byId[ed.source], b = byId[ed.target];
-      if (!a || !b || isEndpoint(a.type) || isEndpoint(b.type)) return;
+      if (!a || !b || isPassive(a.type) || isPassive(b.type)) return;
       var key = [a.id, b.id].sort().join('|');
       if (seenLink[key]) return;
       seenLink[key] = 1;
@@ -794,9 +804,9 @@
   }
 
   /* ---------- 结构类检测 ---------- */
-  var TYPE_LEVEL = { router: 0, core_switch: 1, agg_switch: 2, acc_switch: 3, switch: 3,
-    l3_switch: 1, pc: 4, server: 4, camera: 4, nvr: 4, endpoint: 4 };
-  function typeLevel(type) { return TYPE_LEVEL[type] != null ? TYPE_LEVEL[type] : 4; }
+  var TYPE_LEVEL = { router: 0, firewall: 1, core_switch: 2, agg_switch: 3, acc_switch: 4, switch: 4,
+    l3_switch: 2, dumb_switch: 5, pc: 6, server: 6, camera: 6, nvr: 6, endpoint: 6 };
+  function typeLevel(type) { return TYPE_LEVEL[type] != null ? TYPE_LEVEL[type] : 6; }
 
   function detectStructuralIssues(topology) {
     var t = normalize(topology), issues = [];
@@ -811,16 +821,16 @@
       if (!a || !b || a.id === b.id) return;
       adj[a.id].push({ peerId: b.id, peer: b });
       adj[b.id].push({ peerId: a.id, peer: a });
-      if (isEndpoint(a.type) || isEndpoint(b.type)) return;
+      if (isPassive(a.type) || isPassive(b.type)) return;
       netEdges.push({ a: a, b: b });
       var k = [a.id, b.id].sort().join('|');
       pairCount[k] = (pairCount[k] || 0) + 1;
     });
 
     t.devices.forEach(function (d) {
-      if (isEndpoint(d.type)) return;
+      if (isPassive(d.type)) return;
       var neigh = adj[d.id] || [];
-      var netNeigh = neigh.filter(function (n) { return !isEndpoint(n.peer.type); });
+      var netNeigh = neigh.filter(function (n) { return !isPassive(n.peer.type); });
       var uplinks = netNeigh.filter(function (n) { return typeLevel(n.peer.type) < typeLevel(d.type); });
 
       // ACC_NO_UPLINK：接入交换机没有任何指向更高层设备的上联
@@ -850,7 +860,7 @@
     // CORE_SPOF：核心层单点
     var switches = t.devices.filter(function (d) { return isSwitch(d.type); });
     var cores = switches.filter(function (d) { return d.type === 'core_switch' || d.isCore; });
-    var netCount = t.devices.filter(function (d) { return !isEndpoint(d.type); }).length;
+    var netCount = t.devices.filter(function (d) { return !isPassive(d.type); }).length;
     if (switches.length > 0 && netCount >= 2 && cores.length <= 1) {
       issues.push({ severity: 'warn', code: 'CORE_SPOF', device: cores.length ? cores[0].name : '—',
         message: cores.length === 1
@@ -860,9 +870,9 @@
     }
 
     // HIERARCHY_INVERTED：高层设备位于低层设备下游
-    var roots = t.devices.filter(function (d) { return !isEndpoint(d.type) && d.type === 'router'; });
+    var roots = t.devices.filter(function (d) { return !isPassive(d.type) && d.type === 'router'; });
     if (!roots.length) {
-      var netDevs = t.devices.filter(function (d) { return !isEndpoint(d.type); });
+      var netDevs = t.devices.filter(function (d) { return !isPassive(d.type); });
       if (netDevs.length) {
         var minLv = Math.min.apply(null, netDevs.map(function (d) { return typeLevel(d.type); }));
         roots = netDevs.filter(function (d) { return typeLevel(d.type) === minLv; });
@@ -874,7 +884,7 @@
     while (queue.length) {
       var cur = queue.shift();
       (adj[cur] || []).forEach(function (n) {
-        if (isEndpoint(n.peer.type)) return;
+        if (isPassive(n.peer.type)) return;
         if (dist[n.peerId] == null) { dist[n.peerId] = dist[cur] + 1; queue.push(n.peerId); }
       });
     }
@@ -1014,7 +1024,7 @@
     var byId = {}; t.devices.forEach(function (d) { byId[d.id] = d; });
     t.edges.forEach(function (ed) {
       var a = byId[ed.source], b = byId[ed.target];
-      if (!a || !b || isEndpoint(a.type) || isEndpoint(b.type)) return;
+      if (!a || !b || isPassive(a.type) || isPassive(b.type)) return;
       if (!(isValidIpv4(a.ip) && isValidMask(a.mask) && isValidIpv4(b.ip) && isValidMask(b.mask))) return;
       if (!sameSubnet(a.ip, b.ip, a.mask) || !sameSubnet(a.ip, b.ip, b.mask)) {
         issues.push({ severity: 'warn', code: 'LINK_SUBNET_MISMATCH', device: a.name + ' ↔ ' + b.name,
@@ -1068,7 +1078,7 @@
   function detectSecurityIssues(topology) {
     var t = normalize(topology), issues = [];
     t.devices.forEach(function (d) {
-      if (isEndpoint(d.type) || d.vendor === 'endpoint') return;
+      if (isPassive(d.type) || d.vendor === 'endpoint' || d.vendor === 'unmanaged') return;
       var f = d.features || {};
       if (f.remote_mgmt || f.snmp) {
         var c = String(d.snmpCommunity || '').trim();
@@ -1120,9 +1130,9 @@
     t.devices.forEach(function (d) {
       if (t.edges.length && !connected[d.id]) issues.push({ severity: 'info', code: 'ISOLATED', device: d.name,
         message: '该设备未连接任何其他设备', suggestion: '连线后生成的 trunk / access 配置才完整' });
-      if (needManagementIp(d) && !d.ip && !isEndpoint(d.type)) issues.push({ severity: 'warn', code: 'L3_NO_IP', device: d.name,
+      if (needManagementIp(d) && !d.ip && !isPassive(d.type)) issues.push({ severity: 'warn', code: 'L3_NO_IP', device: d.name,
         message: '三层设备未配置管理 IP', suggestion: '点击「自动规划 IP」一键回填，或手动填写' });
-      if (!isEndpoint(d.type) && !d.vendor) issues.push({ severity: 'warn', code: 'NO_VENDOR', device: d.name,
+      if (!isPassive(d.type) && !d.vendor) issues.push({ severity: 'warn', code: 'NO_VENDOR', device: d.name,
         message: '未选择厂商，生成命令时会被跳过', suggestion: '在右侧面板为该设备选择厂商' });
       if (isSwitch(d.type) && !d.vlan && !d.customVlans.length) issues.push({ severity: 'info', code: 'NO_VLAN', device: d.name,
         message: '该交换机未定义业务 VLAN', suggestion: '用「批量编辑 VLAN」定义 VLAN 与 VLANIF 地址' });
@@ -1405,6 +1415,7 @@
     networkOf: networkOf, broadcastOf: broadcastOf, sameSubnet: sameSubnet,
     // 采集 / 规划 / 检测
     normalize: normalize, fromGraph: fromGraph, summarize: summarize, collectVlanMap: collectVlanMap,
+    isUnmanaged: isUnmanaged, isPassive: isPassive, needManagementIp: needManagementIp,
     planIP: planIP, autoApplyPlan: autoApplyPlan,
     verifyPlan: verifyPlan, planToCSV: planToCSV, planToMarkdown: planToMarkdown,
     detectIPConflicts: detectIPConflicts, detectVlanConflicts: detectVlanConflicts,

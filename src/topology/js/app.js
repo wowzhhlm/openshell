@@ -46,6 +46,7 @@
       preset: toolbarPreset,
       mode: toolbarToggleMode,
       applyTopology: function (topo) { return applyTopologyToGraph(graph, topo); },
+      autoLayout: function () { return autoLayoutGraph(graph); },
     };
   }
 
@@ -55,6 +56,11 @@
     bind('btn-save',         'click', toolbarExport);
     bind('btn-mode-toggle',  'click', toolbarToggleMode);
     bind('btn-connect-mode', 'click', toggleConnectMode);
+    bind('btn-auto-layout',  'click', function() {
+      if (!graph) return;
+      if (!graph.getNodes().length) { alert('画布中没有设备，请先拖入设备。'); return; }
+      autoLayoutGraph(graph);
+    });
     bind('btn-delete',       'click', toolbarDelete);
     bind('btn-batch-gen',    'click', toolbarBatchGenerate);
     bind('btn-about',       'click', showAboutModal);

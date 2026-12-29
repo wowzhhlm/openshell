@@ -9,11 +9,11 @@
 (function (root) {
   'use strict';
 
-  var LEVEL = { router: 0, core_switch: 1, agg_switch: 2, acc_switch: 3, pc: 4, server: 4, camera: 4, nvr: 4 };
+  var LEVEL = { router: 0, firewall: 1, core_switch: 2, agg_switch: 3, acc_switch: 4, dumb_switch: 5, pc: 6, server: 6, camera: 6, nvr: 6 };
   var ENDPOINTS = ['pc', 'server', 'camera', 'nvr'];
   var SWITCHES = ['core_switch', 'agg_switch', 'acc_switch'];
 
-  function levelOf(type) { return LEVEL[type] != null ? LEVEL[type] : 4; }
+  function levelOf(type) { return LEVEL[type] != null ? LEVEL[type] : 6; }
 
   // 浏览器里 data.js 用 const 声明的全局词法绑定不会挂到 window 上，
   // 因此这里优先读裸标识符，取不到再退回 root 属性（Node 单测可注入）。
