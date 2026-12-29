@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>openshell UI 优化 · 三套方案预览</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: #eef0f3;
+    color: #1c2430;
+    font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    font-size: 13px; line-height: 1.6;
+    padding: 26px 30px 36px;
+  }
+  button { font: inherit; cursor: pointer; }
+
+  .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap; max-width: 1400px; margin: 0 auto 18px; }
+  .eyebrow { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #7a8594; margin-bottom: 4px; }
+  .page-head h1 { margin: 0 0 4px; font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
+  .page-head p { margin: 0; color: #66707d; font-size: 12.5px; }
+  .scheme-switch { display: flex; gap: 6px; background: #e3e6ea; padding: 4px; border-radius: 10px; }
+  .scheme-btn { border: 0; background: transparent; padding: 7px 14px; border-radius: 7px; color: #4a5563; font-size: 12.5px; display: flex; align-items: center; gap: 7px; transition: all .15s; }
+  .scheme-btn .k { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: #cfd5dc; color: #3c4757; font-size: 11px; font-weight: 700; }
+  .scheme-btn:hover { color: #131c29; }
+  .scheme-btn.active { background: #1d2836; color: #fff; box-shadow: 0 2px 6px rgba(15,23,42,.25); }
+  .scheme-btn.active .k { background: #38bdf8; color: #062033; }
+
+  .stage { max-width: 1400px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) 296px; gap: 20px; align-items: start; }
+  .mock-scroll { overflow-x: auto; padding-bottom: 6px; }
+  .mock-holder { min-width: 860px; }
+
+  /* ============ 方案通用窗口 ============ */
+  .scheme { display: none; animation: fadeIn .22s ease; }
+  .scheme.active { display: block; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+  .win {
+    height: 608px; display: flex; flex-direction: column; overflow: hidden; position: relative;
+    font-size: 12.5px; color: var(--w-text); background: var(--w-bg);
+  }
+  .mono { font-family: Consolas, "Cascadia Mono", "JetBrains Mono", Menlo, monospace; }
+  .term-body { flex: 1; min-height: 0; overflow: hidden; position: relative; padding: 12px 16px; font-family: Consolas, "Cascadia Mono", Menlo, monospace; font-size: 12px; line-height: 1.72; }
+  .tl { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  .dim { color: var(--w-muted); }
+  .prompt { color: var(--w-text); white-space: pre; position: relative; }
+  .prompt .u { color: var(--w-p1, #7dd3fc); }
+  .prompt .h { color: var(--w-p2, #a5b4fc); }
+  .prompt .pth { color: var(--w-p3, #93c5fd); }
+  .prompt .sig { color: var(--w-muted); }
+  .cursor { display: inline-block; width: 7px; height: 14px; background: var(--w-accent); vertical-align: -2px; animation: blink 1.15s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* 补全候选菜单（结构共用，配色随方案） */
+  .cmp {
+    position: absolute; z-index: 5; width: 456px; padding: 5px; border-radius: 9px;
+    background: var(--cmp-bg); border: 1px solid var(--cmp-border); box-shadow: var(--cmp-shadow);
+    font-family: Consolas, "Cascadia Mono", Menlo, monospace; font-size: 11.5px; line-height: 1.5;
+    color: var(--cmp-text);
+  }
+  .cmp-row { display: flex; align-items: baseline; gap: 10px; padding: 5px 9px; border-radius: 6px; }
+  .cmp-row.sel { background: var(--cmp-sel-bg); box-shadow: inset 2px 0 0 var(--cmp-accent); }
+  .cmp-cmd { min-width: 112px; font-weight: 600; white-space: nowrap; }
+  .cmp-cmd b { color: var(--cmp-accent); font-weight: 700; }
+  .cmp-desc { flex: 1; min-width: 0; font-family: "Segoe UI", "Microsoft YaHei", sans-serif; font-size: 11px; color: var(--cmp-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cmp-tag { flex: none; font-family: "Segoe UI", "Microsoft YaHei", sans-serif; font-size: 10px; line-height: 16px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--cmp-tag-border); color: var(--cmp-tag-text); white-space: nowrap; }
+  .cmp-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 4px; padding: 5px 9px 2px; border-top: 1px solid var(--cmp-foot-border); font-family: "Segoe UI", "Microsoft YaHei", sans-serif; font-size: 10px; color: var(--cmp-muted); }
+
+  /* =====================================================================
+     方案 A · 深空精修
+     ===================================================================== */
+  .scheme-a {
+    --w-bg: #070d18; --w-panel: #0c1728; --w-panel2: #0a1322; --w-border: rgba(122, 168, 228, .16);
+    --w-text: #dce8f7; --w-muted: #7f9ab8; --w-accent: #38bdf8; --w-accent2: #818cf8;
+    --w-p1: #7dd3fc; --w-p2: #a5b4fc; --w-p3: #93c5fd;
+    --cmp-bg: #0d1a2d; --cmp-border: #2a5a86; --cmp-shadow: 0 18px 48px rgba(0, 0, 0, .62), 0 0 0 4px rgba(56, 189, 248, .07);
+    --cmp-text: #e6f0fb; --cmp-accent: #38bdf8; --cmp-muted: #86a2c2; --cmp-sel-bg: rgba(56, 189, 248, .17);
+    --cmp-tag-border: #2a4c72; --cmp-tag-text: #8db3d8; --cmp-foot-border: #1b3352;
+  }
+  .scheme-a .win {
+    border-radius: 14px; border: 1px solid rgba(120, 165, 225, .2);
+    background:
+      radial-gradient(620px 260px at 12% -10%, rgba(56, 189, 248, .14), transparent 62%),
+      radial-gradient(520px 280px at 96% 8%, rgba(129, 140, 248, .12), transparent 60%),
+      linear-gradient(180deg, #0a1424 0%, #070d18 46%, #060b14 100%);
+    box-shadow: 0 34px 90px rgba(2, 8, 20, .55), 0 2px 0 rgba(255, 255, 255, .04) inset;
+  }
+  .a-top { flex: 0 0 52px; display: flex; align-items: center; gap: 14px; padding: 0 14px; border-bottom: 1px solid var(--w-border); background: rgba(10, 20, 36, .55); }
+  .a-brand { display: flex; align-items: center; gap: 9px; }
+  .a-logo { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; font-size: 11px; font-weight: 800; color: #04121f; background: linear-gradient(135deg, #7dd3fc, #38bdf8 45%, #818cf8); box-shadow: 0 0 0 1px rgba(125, 211, 252, .4), 0 4px 14px rgba(56, 189, 248, .35); }
+  .a-name { font-size: 14.5px; font-weight: 700; letter-spacing: .01em; }
+  .a-ver { font-size: 10px; line-height: 16px; padding: 0 6px; border-radius: 9px; color: #7dd3fc; border: 1px solid rgba(56, 189, 248, .35); background: rgba(56, 189, 248, .1); }
+  .a-menu { display: flex; align-items: center; gap: 1px; font-size: 12.5px; color: #b9cde3; }
+  .a-menu span { padding: 5px 9px; border-radius: 6px; white-space: nowrap; }
+  .a-menu span:hover { background: rgba(125, 170, 230, .1); color: #fff; }
+  .a-menu span.on { background: rgba(56, 189, 248, .14); color: #7dd3fc; }
+  .a-menu .a-direct { color: #7dd3fc; font-weight: 600; }
+  .a-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .a-iconbtn { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; border: 1px solid var(--w-border); color: #9db9d6; font-size: 13px; }
+  .a-new { border: 0; padding: 6px 13px; border-radius: 8px; font-size: 12px; font-weight: 600; color: #04121f; background: linear-gradient(135deg, #7dd3fc, #38bdf8 55%, #60a5fa); box-shadow: 0 4px 16px rgba(56, 189, 248, .32); }
+
+  .a-body { flex: 1; display: flex; min-height: 0; }
+  .a-side { width: 244px; flex: 0 0 244px; display: flex; flex-direction: column; background: linear-gradient(180deg, rgba(13, 25, 44, .78), rgba(8, 16, 29, .72)); border-right: 1px solid var(--w-border); }
+  .a-side-head { display: flex; align-items: center; gap: 7px; padding: 12px 13px 8px; font-size: 12px; font-weight: 600; letter-spacing: .04em; color: #cfe0f2; }
+  .a-count { font-size: 10px; line-height: 15px; padding: 0 6px; border-radius: 8px; background: rgba(125, 170, 230, .14); color: #9cb8d6; font-weight: 500; }
+  .a-import { margin-left: auto; font-size: 11px; color: #7dd3fc; font-weight: 500; }
+  .a-search { margin: 2px 11px 6px; display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 9px; border-radius: 8px; font-size: 11.5px; color: #6f8cae; background: rgba(6, 12, 24, .55); border: 1px solid rgba(122, 168, 228, .14); }
+  .a-search kbd { margin-left: auto; font: inherit; font-size: 10px; padding: 0 5px; border-radius: 4px; border: 1px solid rgba(122, 168, 228, .2); color: #7f9ab8; }
+  .a-groups { flex: 1; overflow: hidden; padding: 2px 8px; }
+  .a-group { padding: 9px 5px 4px; font-size: 10px; letter-spacing: .1em; color: #6483a7; text-transform: uppercase; }
+  .a-row { display: flex; align-items: center; gap: 9px; padding: 6px 8px; margin-bottom: 2px; border-radius: 8px; }
+  .a-row:hover { background: rgba(125, 170, 230, .07); }
+  .a-row.on { background: linear-gradient(90deg, rgba(56, 189, 248, .16), rgba(56, 189, 248, .03)); box-shadow: inset 2px 0 0 #38bdf8, inset 0 0 0 1px rgba(56, 189, 248, .16); }
+  .a-badge { flex: none; width: 34px; text-align: center; font-size: 9px; line-height: 16px; border-radius: 5px; font-weight: 700; letter-spacing: .03em; font-family: Consolas, monospace; }
+  .a-badge.ssh { color: #7dd3fc; background: rgba(56, 189, 248, .13); border: 1px solid rgba(56, 189, 248, .3); }
+  .a-badge.sftp { color: #c4b5fd; background: rgba(129, 140, 248, .13); border: 1px solid rgba(129, 140, 248, .3); }
+  .a-badge.ser { color: #fcd34d; background: rgba(251, 191, 36, .1); border: 1px solid rgba(251, 191, 36, .3); }
+  .a-badge.loc { color: #86efac; background: rgba(52, 211, 153, .1); border: 1px solid rgba(52, 211, 153, .3); }
+  .a-badge.rdp { color: #fda4af; background: rgba(251, 113, 133, .1); border: 1px solid rgba(251, 113, 133, .3); }
+  .a-meta { min-width: 0; flex: 1; }
+  .a-meta b { display: block; font-size: 12px; font-weight: 600; color: #dbe8f7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .a-meta i { display: block; font-style: normal; font-size: 10.5px; color: #6f8cae; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .a-dot { width: 7px; height: 7px; border-radius: 50%; background: #34d399; box-shadow: 0 0 0 3px rgba(52, 211, 153, .16); flex: none; }
+  .a-dot.off { background: #40546c; box-shadow: none; }
+  .a-side-foot { padding: 9px 11px 11px; border-top: 1px solid var(--w-border); }
+  .a-quick { width: 100%; height: 30px; border-radius: 8px; font-size: 11.5px; color: #a9c4e2; border: 1px dashed rgba(122, 168, 228, .32); background: transparent; }
+  .a-handle { flex: 0 0 11px; position: relative; background: rgba(8, 16, 29, .5); border-right: 1px solid var(--w-border); }
+  .a-handle span { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 18px; height: 34px; line-height: 32px; text-align: center; font-size: 13px; color: #7f9ab8; border-radius: 9px; background: #0e1c31; border: 1px solid rgba(122, 168, 228, .25); box-shadow: 0 0 12px rgba(56, 189, 248, .18); }
+
+  .a-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .a-tabbar { flex: 0 0 38px; display: flex; align-items: center; gap: 4px; padding: 0 10px; border-bottom: 1px solid var(--w-border); background: rgba(8, 16, 30, .5); }
+  .a-tab { display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px; border-radius: 13px; font-size: 11.5px; color: #93abc8; border: 1px solid transparent; white-space: nowrap; }
+  .a-tab i { width: 6px; height: 6px; border-radius: 50%; background: #34d399; }
+  .a-tab.off i { background: #4b617d; }
+  .a-tab.act { color: #eaf5ff; background: rgba(56, 189, 248, .14); border-color: rgba(56, 189, 248, .35); box-shadow: 0 0 16px rgba(56, 189, 248, .14); }
+  .a-tab x { font-style: normal; color: #6f8cae; font-size: 12px; }
+  .a-tabadd { width: 24px; height: 24px; display: grid; place-items: center; color: #7f9ab8; font-size: 15px; border-radius: 7px; }
+  .a-conn { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: #7f9ab8; white-space: nowrap; }
+  .a-conn i { width: 6px; height: 6px; border-radius: 50%; background: #34d399; box-shadow: 0 0 8px rgba(52, 211, 153, .8); }
+
+  .a-workspace { flex: 1; min-height: 0; padding: 10px; background: #050a12; display: flex; }
+  .a-term { flex: 1; min-width: 0; border-radius: 11px; border: 1px solid rgba(90, 140, 200, .16); background: radial-gradient(700px 220px at 18% 0%, rgba(56, 189, 248, .06), transparent 62%), #060c16; display: flex; flex-direction: column; overflow: hidden; }
+  .a-status { flex: 0 0 28px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 12px; font-size: 10.5px; color: #7f9ab8; background: rgba(8, 16, 30, .7); border-top: 1px solid var(--w-border); }
+  .a-chips { display: flex; align-items: center; gap: 6px; }
+  .a-chip { padding: 1px 8px; border-radius: 9px; border: 1px solid rgba(122, 168, 228, .22); color: #8fa9c4; font-size: 10px; line-height: 17px; }
+  .a-chip.on { color: #052e1c; background: #34d399; border-color: #34d399; font-weight: 600; }
+
+  /* =====================================================================
+     方案 B · 图标栏工作台
+     ===================================================================== */
+  .scheme-b {
+    --w-bg: #0b0f14; --w-panel: #11161d; --w-panel2: #0d1218; --w-border: #1e2833;
+    --w-text: #d5dee8; --w-muted: #7b8897; --w-accent: #4da3ff; --w-accent2: #58c4a8;
+    --w-p1: #7ab8ff; --w-p2: #8fe0cd; --w-p3: #9cc7f5;
+    --cmp-bg: #121923; --cmp-border: #2c3c4f; --cmp-shadow: 0 14px 36px rgba(0, 0, 0, .55);
+    --cmp-text: #dbe5ef; --cmp-accent: #4da3ff; --cmp-muted: #8393a5; --cmp-sel-bg: #1b2a3d;
+    --cmp-tag-border: #2b3c50; --cmp-tag-text: #8ea3b8; --cmp-foot-border: #1e2a38;
+  }
+  .scheme-b .win { border-radius: 10px; border: 1px solid #263140; box-shadow: 0 30px 80px rgba(0, 0, 0, .5); background: var(--w-bg); }
+  .b-body { flex: 1; display: flex; min-height: 0; }
+  .b-rail { flex: 0 0 46px; background: #0a0e13; border-right: 1px solid var(--w-border); display: flex; flex-direction: column; align-items: center; padding: 9px 0; gap: 4px; }
+  .b-logo { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; margin-bottom: 10px; color: #06121f; font-size: 10px; font-weight: 800; background: #4da3ff; }
+  .b-ic { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 8px; color: #6c7d90; position: relative; }
+  .b-ic:hover { color: #c9d6e4; background: #131c26; }
+  .b-ic.act { color: #9fd0ff; background: #16283d; }
+  .b-ic.act::before { content: ""; position: absolute; left: -6px; top: 7px; bottom: 7px; width: 2px; border-radius: 2px; background: #4da3ff; }
+  .b-ic svg { width: 17px; height: 17px; }
+  .b-rail-sp { flex: 1; }
+
+  .b-side { flex: 0 0 222px; width: 222px; background: var(--w-panel2); border-right: 1px solid var(--w-border); display: flex; flex-direction: column; min-height: 0; }
+  .b-side-head { display: flex; align-items: center; justify-content: space-between; padding: 11px 12px 6px; font-size: 11px; letter-spacing: .08em; color: #8b9aab; text-transform: uppercase; font-weight: 600; }
+  .b-side-head span.ops { display: flex; gap: 4px; color: #6c7d90; font-size: 14px; letter-spacing: 0; }
+  .b-filters { display: flex; gap: 4px; padding: 0 10px 8px; }
+  .b-filter { padding: 2px 8px; border-radius: 5px; font-size: 10.5px; color: #8393a5; border: 1px solid transparent; }
+  .b-filter.on { background: #172536; color: #a9d1ff; border-color: #263c55; }
+  .b-search { margin: 0 10px 8px; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 6px; background: #0a0f15; border: 1px solid #1c2632; font-size: 11px; color: #657687; }
+  .b-list { flex: 1; overflow: hidden; padding: 0 6px; }
+  .b-group { padding: 8px 6px 3px; font-size: 10px; letter-spacing: .08em; color: #5e6e80; }
+  .b-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; margin-bottom: 1px; }
+  .b-row:hover { background: #131c26; }
+  .b-row.on { background: #172536; box-shadow: inset 2px 0 0 #4da3ff; }
+  .b-row .dot { width: 6px; height: 6px; border-radius: 50%; background: #58c4a8; flex: none; }
+  .b-row .dot.off { background: #3c4a5a; }
+  .b-row .nm { font-size: 11.5px; color: #ced9e4; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .b-row .pt { font-family: Consolas, monospace; font-size: 9px; letter-spacing: .04em; color: #6f8296; flex: none; }
+  .b-row.on .pt { color: #7ab8ff; }
+  .b-side-foot { padding: 8px 10px 10px; border-top: 1px solid var(--w-border); }
+  .b-newbtn { width: 100%; height: 28px; border-radius: 6px; border: 1px solid #2a3e56; background: #152538; color: #a9d1ff; font-size: 11.5px; }
+
+  .b-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .b-titlebar { flex: 0 0 38px; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: var(--w-panel); border-bottom: 1px solid var(--w-border); }
+  .b-crumb { font-size: 11.5px; color: #8798aa; white-space: nowrap; }
+  .b-crumb b { color: #d5dee8; font-weight: 600; }
+  .b-palette { margin: 0 auto; width: 300px; height: 25px; display: flex; align-items: center; gap: 7px; padding: 0 10px; border-radius: 6px; background: #0a0f15; border: 1px solid #1f2b38; font-size: 11px; color: #62748a; }
+  .b-palette kbd { margin-left: auto; font: inherit; font-size: 9.5px; padding: 0 5px; border-radius: 4px; border: 1px solid #253342; color: #7a8ea3; }
+  .b-title-ops { display: flex; gap: 6px; color: #6f8296; font-size: 13px; }
+  .b-title-ops span { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 5px; }
+  .b-title-ops span:hover { background: #18222e; color: #c6d4e3; }
+  .b-tabs { flex: 0 0 32px; display: flex; align-items: stretch; background: #0d1218; border-bottom: 1px solid var(--w-border); }
+  .b-tab { display: flex; align-items: center; gap: 7px; padding: 0 12px; font-size: 11.5px; color: #77879a; background: #0d1218; border-right: 1px solid var(--w-border); white-space: nowrap; }
+  .b-tab i { width: 6px; height: 6px; border-radius: 50%; background: #58c4a8; }
+  .b-tab.off i { background: #3d4c5d; }
+  .b-tab.act { color: #e4edf6; background: #121b26; box-shadow: inset 0 2px 0 #4da3ff; }
+  .b-tab x { font-style: normal; font-size: 12px; color: #5e6e80; }
+  .b-tabplus { width: 28px; display: grid; place-items: center; color: #6c7d90; font-size: 15px; }
+  .b-content { flex: 1; min-height: 0; display: flex; }
+  .b-termwrap { flex: 1; min-width: 0; display: flex; flex-direction: column; background: #080c11; }
+  .b-termhead { flex: 0 0 28px; display: flex; align-items: center; gap: 8px; padding: 0 12px; font-size: 10.5px; color: #7b8ea3; border-bottom: 1px solid #141d27; background: #0b1016; white-space: nowrap; overflow: hidden; }
+  .b-termhead .chip { padding: 1px 7px; border-radius: 4px; background: #132234; color: #8fc4ff; font-family: Consolas, monospace; font-size: 10px; }
+  .b-termhead .sep { color: #2f3f51; }
+  .b-termhead .tools { margin-left: auto; display: flex; gap: 5px; }
+  .b-termhead .tools span { padding: 1px 7px; border-radius: 4px; border: 1px solid #1f2c3a; color: #7e91a6; font-size: 10px; }
+  .b-term { flex: 1; min-height: 0; }
+  .scheme-b .cmp { width: 376px; }
+  .scheme-b .cmp-cmd { min-width: 98px; }
+  .b-inspector { flex: 0 0 186px; width: 186px; background: #0d1218; border-left: 1px solid var(--w-border); padding: 10px 10px; display: flex; flex-direction: column; gap: 4px; overflow: hidden; }
+  .b-insp-title { font-size: 10px; letter-spacing: .08em; color: #6c7d90; margin: 2px 2px 5px; text-transform: uppercase; font-weight: 600; }
+  .b-kv { display: flex; justify-content: space-between; gap: 8px; padding: 3px 2px; font-size: 10.5px; color: #8496aa; border-bottom: 1px solid #151f2a; }
+  .b-kv b { color: #c4d2e0; font-weight: 500; font-family: Consolas, monospace; font-size: 10px; }
+  .b-qcmd { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+  .b-qcmd span { padding: 4px 7px; border-radius: 5px; background: #111a24; border: 1px solid #1c2836; font-family: Consolas, monospace; font-size: 10px; color: #9db4cc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .b-status { flex: 0 0 24px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; font-size: 10.5px; color: #77879a; background: #0d1218; border-top: 1px solid var(--w-border); }
+  .b-status .l, .b-status .r { display: flex; gap: 12px; align-items: center; }
+  .b-status .acc { color: #58c4a8; }
+
+  /* =====================================================================
+     方案 C · 纸白极简
+     ===================================================================== */
+  .scheme-c {
+    --w-bg: #f3f0e9; --w-panel: #fbfaf7; --w-panel2: #f6f3ed; --w-border: #e2ddd2;
+    --w-text: #1e2734; --w-muted: #7b8491; --w-accent: #2f5fe0; --w-accent2: #0f8a7a;
+    --cmp-bg: #141a22; --cmp-border: #2a3442; --cmp-shadow: 0 14px 34px rgba(15, 23, 42, .28);
+    --cmp-text: #e3eaf3; --cmp-accent: #6ea8ff; --cmp-muted: #8d9aac; --cmp-sel-bg: #223042;
+    --cmp-tag-border: #31405a; --cmp-tag-text: #92a5bf; --cmp-foot-border: #232d3b;
+  }
+  .scheme-c .win {
+    border-radius: 16px; border: 1px solid #dcd7cb; background: #f4f1ea; color: var(--w-text);
+    box-shadow: 0 30px 70px rgba(60, 50, 30, .22), 0 1px 0 #fff inset;
+  }
+  .c-top { flex: 0 0 54px; display: flex; align-items: center; gap: 16px; padding: 0 20px; border-bottom: 1px solid #e5e0d5; background: #fbfaf7; }
+  .c-brand { display: flex; align-items: center; gap: 9px; }
+  .c-mark { width: 24px; height: 24px; border-radius: 7px; background: #1e2734; display: grid; place-items: center; }
+  .c-mark i { display: block; width: 10px; height: 10px; border-radius: 3px; background: #fbfaf7; }
+  .c-mark i::after { content: ""; display: block; width: 4px; height: 4px; border-radius: 2px; background: #2f5fe0; transform: translate(4px, -8px); }
+  .c-name { font-size: 15px; font-weight: 700; letter-spacing: -.01em; color: #1b2431; }
+  .c-menu { display: flex; gap: 2px; font-size: 12.5px; color: #4c5665; margin-left: 8px; }
+  .c-menu span { padding: 5px 9px; border-radius: 6px; white-space: nowrap; }
+  .c-menu span:hover { background: #efece4; color: #1b2431; }
+  .c-menu .c-direct { color: #2f5fe0; font-weight: 600; }
+  .c-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .c-searchbtn { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px; border-radius: 8px; border: 1px solid #e0dbd0; background: #f6f3ed; font-size: 11.5px; color: #8a919b; width: 168px; }
+  .c-new { border: 0; height: 30px; padding: 0 13px; border-radius: 8px; background: #1e2734; color: #f8f6f1; font-size: 12px; font-weight: 600; }
+
+  .c-body { flex: 1; display: flex; min-height: 0; }
+  .c-side { flex: 0 0 228px; width: 228px; background: #fbfaf7; border-right: 1px solid #e5e0d5; display: flex; flex-direction: column; }
+  .c-side-head { display: flex; align-items: baseline; gap: 7px; padding: 15px 16px 9px; }
+  .c-side-head b { font-size: 13px; font-weight: 700; color: #1b2431; }
+  .c-side-head span { font-size: 11px; color: #9aa0a8; }
+  .c-side-head .add { margin-left: auto; color: #2f5fe0; font-size: 16px; line-height: 1; }
+  .c-search { margin: 0 14px 8px; height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 9px; border-radius: 8px; background: #f4f1ea; border: 1px solid #e7e2d8; font-size: 11.5px; color: #8a919b; }
+  .c-list { flex: 1; overflow: hidden; padding: 0 8px; }
+  .c-group { padding: 10px 8px 4px; font-size: 10px; letter-spacing: .1em; color: #9aa0a8; }
+  .c-row { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 8px; margin-bottom: 1px; }
+  .c-row:hover { background: #f2efe8; }
+  .c-row.on { background: #e9eefc; }
+  .c-row.on .c-nm { color: #1e3a8a; font-weight: 600; }
+  .c-row .c-dot { width: 6px; height: 6px; border-radius: 50%; background: #12a67f; flex: none; }
+  .c-row .c-dot.off { background: #c9ccd2; }
+  .c-row .c-meta { min-width: 0; flex: 1; }
+  .c-row .c-nm { display: block; font-size: 12px; color: #2b3441; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-row .c-hs { display: block; font-size: 10px; color: #989fa8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: Consolas, monospace; }
+  .c-row .c-pt { font-family: Consolas, monospace; font-size: 9px; color: #a3a9b1; letter-spacing: .03em; flex: none; }
+  .c-row.on .c-pt { color: #2f5fe0; }
+  .c-side-foot { display: flex; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid #eeeae1; }
+  .c-side-foot span { flex: 1; text-align: center; height: 28px; line-height: 28px; border-radius: 7px; font-size: 11px; color: #4c5665; border: 1px solid #e3ded3; background: #fff; }
+
+  .c-main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: #f4f1ea; }
+  .c-tabbar { flex: 0 0 36px; display: flex; align-items: stretch; gap: 2px; padding: 0 16px; background: #fbfaf7; border-bottom: 1px solid #e5e0d5; }
+  .c-tab { display: flex; align-items: center; gap: 7px; padding: 0 12px; font-size: 12px; color: #7a8390; position: relative; white-space: nowrap; }
+  .c-tab.act { color: #1b2431; font-weight: 600; }
+  .c-tab.act::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: #2f5fe0; }
+  .c-tab i { width: 5px; height: 5px; border-radius: 50%; background: #12a67f; }
+  .c-tab.off i { background: #c4c8ce; }
+  .c-tabplus { margin-left: 4px; display: grid; place-items: center; color: #8a919b; font-size: 15px; }
+  .c-conn { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: #8a919b; white-space: nowrap; }
+  .c-conn i { width: 6px; height: 6px; border-radius: 50%; background: #12a67f; }
+  .c-workspace { flex: 1; min-height: 0; padding: 14px 16px 12px; display: flex; }
+  .c-term { flex: 1; min-width: 0; border-radius: 13px; background: #10151c; box-shadow: 0 10px 26px rgba(30, 25, 15, .18); display: flex; flex-direction: column; overflow: hidden; --w-text: #dfe7f0; --w-muted: #7f8ea0; --w-accent: #7db0ff; --w-p1: #8fc2ff; --w-p2: #9ae3d0; --w-p3: #a9c9f2; }
+  .c-status { flex: 0 0 28px; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; font-size: 10.5px; color: #8a919b; background: #fbfaf7; border-top: 1px solid #e5e0d5; }
+  .c-status .r { display: flex; gap: 14px; align-items: center; }
+  .c-status .on { color: #2f5fe0; font-weight: 600; }
+  .c-status .off { color: #9aa0a8; }
+
+  /* ============ 右侧说明 ============ */
+  .notes { background: #fff; border-radius: 14px; border: 1px solid #e2e6eb; padding: 18px 18px 16px; box-shadow: 0 12px 34px rgba(15, 23, 42, .06); }
+  .note-panel { display: none; }
+  .note-panel.active { display: block; }
+  .note-kicker { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #2f5fe0; font-weight: 700; margin-bottom: 5px; }
+  .note-panel h2 { margin: 0 0 2px; font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+  .note-sub { color: #707a88; font-size: 12px; margin: 0 0 12px; }
+  .note-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 12px; }
+  .note-tags span { font-size: 10.5px; padding: 2px 8px; border-radius: 9px; background: #f1f4f8; color: #4b5766; border: 1px solid #e3e8ee; }
+  .note-panel ul { margin: 0 0 12px; padding: 0; list-style: none; display: grid; gap: 9px; }
+  .note-panel li { position: relative; padding-left: 15px; font-size: 12.5px; color: #3b4655; line-height: 1.62; }
+  .note-panel li::before { content: ""; position: absolute; left: 2px; top: 8px; width: 5px; height: 5px; border-radius: 50%; background: #2f5fe0; }
+  .note-panel li b { color: #1b2431; font-weight: 600; }
+  .note-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 2px; }
+  .note-foot div { background: #f6f8fa; border-radius: 9px; padding: 8px 10px; }
+  .note-foot small { display: block; font-size: 10px; color: #8691a0; margin-bottom: 2px; }
+  .note-foot b { font-size: 12.5px; color: #1b2431; font-weight: 600; }
+  .hint { margin-top: 12px; padding-top: 11px; border-top: 1px dashed #dfe4ea; font-size: 11px; color: #8a94a2; line-height: 1.6; }
+  .hint kbd { font: inherit; font-size: 10px; padding: 0 5px; border-radius: 4px; border: 1px solid #d8dee6; background: #f6f8fa; color: #4b5766; }
+  .page-foot { max-width: 1400px; margin: 16px auto 0; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; color: #8792a0; font-size: 11.5px; }
+
+  @media (max-width: 1160px) {
+    .stage { grid-template-columns: minmax(0, 1fr); }
+    .notes { position: static; }
+  }
+  @media (max-width: 720px) {
+    body { padding: 18px 14px 26px; }
+    .page-head h1 { font-size: 19px; }
+    .scheme-btn { padding: 6px 10px; font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+  <header class="page-head">
+    <div>
+      <div class="eyebrow">openshell · UI 优化提案</div>
+      <h1>三套界面方案，选一套继续打磨</h1>
+      <p>功能保持不变，只调整信息架构、层次与视觉语言。点击切换方案，或按键盘 1 / 2 / 3。</p>
+    </div>
+    <div class="scheme-switch" role="tablist" aria-label="界面方案">
+      <button class="scheme-btn active" data-scheme="a" role="tab"><span class="k">A</span>深空精修</button>
+      <button class="scheme-btn" data-scheme="b" role="tab"><span class="k">B</span>图标栏工作台</button>
+      <button class="scheme-btn" data-scheme="c" role="tab"><span class="k">C</span>纸白极简</button>
+    </div>
+  </header>
+
+  <section class="stage">
+    <div class="mock-scroll">
+      <div class="mock-holder">
+
+        <!-- ================= 方案 A ================= -->
+        <div class="scheme scheme-a active" data-scheme="a">
+          <div class="win">
+            <div class="a-top">
+              <div class="a-brand"><span class="a-logo">OS</span><span class="a-name">openshell</span><span class="a-ver">2.6</span></div>
+              <nav class="a-menu">
+                <span>文件</span><span>编辑</span><span>会话</span><span class="on">工具</span><span>视图</span><span>帮助</span>
+                <span class="a-direct">网络拓扑</span><span class="a-direct">命令查询</span>
+              </nav>
+              <div class="a-actions">
+                <span class="a-iconbtn">⌕</span>
+                <button class="a-new">＋ 新建会话</button>
+              </div>
+            </div>
+            <div class="a-body">
+              <aside class="a-side">
+                <div class="a-side-head"><span>会话</span><span class="a-count">9</span><span class="a-import">导入</span></div>
+                <div class="a-search"><span>⌕</span>搜索会话…<kbd>Ctrl K</kbd></div>
+                <div class="a-groups">
+                  <div class="a-group">生产环境</div>
+                  <div class="a-row on"><span class="a-badge ssh">SSH</span><div class="a-meta"><b>oe-node-01</b><i>root@10.0.0.12:22</i></div><span class="a-dot"></span></div>
+                  <div class="a-row"><span class="a-badge ssh">SSH</span><div class="a-meta"><b>oe-node-02</b><i>root@10.0.0.13:22</i></div><span class="a-dot"></span></div>
+                  <div class="a-row"><span class="a-badge ssh">SSH</span><div class="a-meta"><b>db-master</b><i>dba@10.0.0.20:22</i></div><span class="a-dot"></span></div>
+                  <div class="a-row"><span class="a-badge rdp">RDP</span><div class="a-meta"><b>堡垒机-01</b><i>10.0.0.1:3389</i></div><span class="a-dot off"></span></div>
+                  <div class="a-group">测试环境</div>
+                  <div class="a-row"><span class="a-badge sftp">SFTP</span><div class="a-meta"><b>test-web-01</b><i>ops@10.0.1.21:22</i></div><span class="a-dot off"></span></div>
+                  <div class="a-row"><span class="a-badge ser">COM</span><div class="a-meta"><b>板卡调试串口</b><i>COM3 · 115200</i></div><span class="a-dot off"></span></div>
+                </div>
+                <div class="a-side-foot"><button class="a-quick">＋ 快速连接</button></div>
+              </aside>
+              <div class="a-handle"><span>‹</span></div>
+              <main class="a-main">
+                <div class="a-tabbar">
+                  <span class="a-tab act"><i></i>oe-node-01<x>×</x></span>
+                  <span class="a-tab off"><i></i>db-master<x>×</x></span>
+                  <span class="a-tab off"><i></i>本地终端<x>×</x></span>
+                  <span class="a-tabadd">＋</span>
+                  <span class="a-conn"><i></i>root@10.0.0.12 · 已连接</span>
+                </div>
+                <div class="a-workspace">
+                  <div class="a-term">
+                    <div class="term-body">
+                      <div class="tl dim">Last login: Tue Dec 29 19:42:10 2026 from 10.0.0.8</div>
+                      <div class="tl"><span class="prompt"><span class="u">root</span><span class="sig">@</span><span class="h">oe-node-01</span><span class="sig">:</span><span class="pth">~</span><span class="sig">]# </span></span>systemctl status nginx</div>
+                      <div class="tl"><span style="color:#34d399">●</span> nginx.service - The nginx HTTP and reverse proxy server</div>
+                      <div class="tl">     Loaded: loaded (/usr/lib/systemd/system/nginx.service; enabled)</div>
+                      <div class="tl">     Active: <span style="color:#34d399">active (running)</span> since Tue 2026-12-29 19:40:02 CST</div>
+                      <div class="tl dim">   Main PID: 2048 (nginx)   Tasks: 2 (limit: 49202)</div>
+                      <div class="tl"><span class="prompt"><span class="u">root</span><span class="sig">@</span><span class="h">oe-node-01</span><span class="sig">:</span><span class="pth">~</span><span class="sig">]# </span></span>sys<span class="cursor"></span>
+                        <div class="cmp" style="left:168px; top:22px;">
+                          <div class="cmp-row"><span class="cmp-cmd"><b>sys</b>ctl</span><span class="cmp-desc">查看/修改内核运行参数</span><span class="cmp-tag">系统</span></div>
+                          <div class="cmp-row sel"><span class="cmp-cmd"><b>sys</b>temctl</span><span class="cmp-desc">管理 systemd 服务与单元</span><span class="cmp-tag">openEuler · 系统</span></div>
+                          <div class="cmp-row"><span class="cmp-cmd"><b>sys</b>temd-analyze</span><span class="cmp-desc">分析启动耗时与单元依赖</span><span class="cmp-tag">openEuler · 系统</span></div>
+                          <div class="cmp-row"><span class="cmp-cmd"><b>sys</b>temd-run</span><span class="cmp-desc">以临时 systemd 单元运行命令</span><span class="cmp-tag">openEuler · 系统</span></div>
+                          <div class="cmp-foot"><span>Tab 补全 · ↑↓ 选择 · Esc 取消</span><span>共 4 项</span></div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="a-status">
+                  <span>已补全命令：systemctl</span>
+                  <div class="a-chips">
+                    <span class="a-chip">同步输入 关</span>
+                    <span class="a-chip on">补全 开</span>
+                    <span class="a-chip">UTF-8</span>
+                    <span class="a-chip">2.6.0</span>
+                  </div>
+                </div>
+              </main>
+            </div>
+          </div>
+        </div>
+
+        <!-- ================= 方案 B ================= -->
+        <div class="scheme scheme-b" data-scheme="b">
+          <div class="win">
+            <div class="b-body">
+              <aside class="b-rail">
+                <span class="b-logo">OS</span>
+                <span class="b-ic act" title="会话">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+                </span>
+                <span class="b-ic" title="文件传输">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                </span>
+                <span class="b-ic" title="命令库">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z"/><path d="M8 9l3 3-3 3M13 15h3"/></svg>
+                </span>
+                <span class="b-ic" title="网络拓扑">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M12 7v4M12 11l-5 6M12 11l5 6"/></svg>
+                </span>
+                <span class="b-rail-sp"></span>
+                <span class="b-ic" title="设置">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14 3h-4l-.6 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2L10 21h4l.6-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/></svg>
+                </span>
+              </aside>
+              <aside class="b-side">
+                <div class="b-side-head"><span>会话</span><span class="ops">＋ ⋯</span></div>
+                <div class="b-filters"><span class="b-filter on">全部</span><span class="b-filter">生产</span><span class="b-filter">测试</span><span class="b-filter">本地</span></div>
+                <div class="b-search"><span>⌕</span>过滤会话…</div>
+                <div class="b-list">
+                  <div class="b-group">生产环境</div>
+                  <div class="b-row on"><i class="dot"></i><span class="nm">oe-node-01</span><span class="pt">SSH</span></div>
+                  <div class="b-row"><i class="dot"></i><span class="nm">oe-node-02</span><span class="pt">SSH</span></div>
+                  <div class="b-row"><i class="dot"></i><span class="nm">db-master</span><span class="pt">SSH</span></div>
+                  <div class="b-row"><i class="dot off"></i><span class="nm">堡垒机-01</span><span class="pt">RDP</span></div>
+                  <div class="b-group">测试环境</div>
+                  <div class="b-row"><i class="dot off"></i><span class="nm">test-web-01</span><span class="pt">SFTP</span></div>
+                  <div class="b-row"><i class="dot off"></i><span class="nm">test-db</span><span class="pt">SSH</span></div>
+                  <div class="b-row"><i class="dot off"></i><span class="nm">板卡调试串口</span><span class="pt">SER</span></div>
+                  <div class="b-group">本地</div>
+                  <div class="b-row"><i class="dot off"></i><span class="nm">本地终端</span><span class="pt">LOC</span></div>
+                </div>
+                <div class="b-side-foot"><button class="b-newbtn">＋ 新建连接</button></div>
+              </aside>
+              <main class="b-main">
+                <div class="b-titlebar">
+                  <span class="b-crumb">生产环境 / <b>oe-node-01</b></span>
+                  <div class="b-palette"><span>⌕</span>输入命令或搜索会话…<kbd>Ctrl K</kbd></div>
+                  <div class="b-title-ops"><span>◫</span><span>⋯</span></div>
+                </div>
+                <div class="b-tabs">
+                  <span class="b-tab act"><i></i>oe-node-01<x>×</x></span>
+                  <span class="b-tab off"><i></i>oe-node-02<x>×</x></span>
+                  <span class="b-tab off"><i></i>本地终端<x>×</x></span>
+                  <span class="b-tabplus">＋</span>
+                </div>
+                <div class="b-content">
+                  <div class="b-termwrap">
+                    <div class="b-termhead">
+                      <span class="chip">SSH</span><span>root@10.0.0.12:22</span><span class="sep">·</span><span>openEuler 22.03 LTS</span><span class="sep">·</span><span>延迟 12 ms</span>
+                      <span class="tools"><span>SFTP</span><span>日志</span><span>断开</span></span>
+                    </div>
+                    <div class="term-body b-term">
+                      <div class="tl dim">Last login: Tue Dec 29 19:42:10 2026 from 10.0.0.8</div>
+                      <div class="tl"><span class="prompt"><span class="u">root</span><span class="sig">@</span><span class="h">oe-node-01</span><span class="sig">:</span><span class="pth">~</span><span class="sig">]# </span></span>systemctl status nginx</div>
+                      <div class="tl"><span style="color:#58c4a8">●</span> nginx.service - The nginx HTTP and reverse proxy server</div>
+                      <div class="tl">     Loaded: loaded (/usr/lib/systemd/system/nginx.service; enabled)</div>
+                      <div class="tl">     Active: <span style="color:#58c4a8">active (running)</span> since Tue 2026-12-29 19:40:02 CST</div>
+                      <div class="tl dim">   Main PID: 2048 (nginx)   Tasks: 2 (limit: 49202)</div>
+                      <div class="tl"><span class="prompt"><span class="u">root</span><span class="sig">@</span><span class="h">oe-node-01</span><span class="sig">:</span><span class="pth">~</span><span class="sig">]# </span></span>sys<span class="cursor"></span>
+                        <div class="cmp" style="left:158px; top:22px;">
+                          <div class="cmp-row"><span class="cmp-cmd"><b>sys</b>ctl</span><span class="cmp-desc">查看/修改内核参数</span><span class="cmp-tag">系统</span></div>
+                          <div class="cmp-row sel"><span class="cmp-cmd"><b>sys</b>temctl</span><span class="cmp-desc">管理 systemd 服务</span><span class="cmp-tag">openEuler · 系统</span></div>
+                          <div class="cmp-row"><span class="cmp-cmd"><b>sys</b>temd-analyze</span><span class="cmp-desc">分析启动耗时与依赖</span><span class="cmp-tag">openEuler · 系统</span></div>
+                          <div class="cmp-row"><span class="cmp-cmd"><b>sys</b>temd-run</span><span class="cmp-desc">临时单元运行命令</span><span class="cmp-tag">openEuler · 系统</span></div>
+                          <div class="cmp-foot"><span>Tab 补全 · ↑↓ 选择 · Esc 取消</span><span>共 4 项</span></div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <aside class="b-inspector">
+                    <div class="b-insp-title">连接信息</div>
+                    <div class="b-kv"><span>主机</span><b>10.0.0.12</b></div>
+                    <div class="b-kv"><span>用户</span><b>root</b></div>
+                    <div class="b-kv"><span>系统</span><b>openEuler 22.03</b></div>
+                    <div class="b-kv"><span>编码</span><b>UTF-8</b></div>
+                    <div class="b-insp-title" style="margin-top:10px">快速命令</div>
+                    <div class="b-qcmd">
+                      <span>df -h</span>
+                      <span>free -m</span>
+                      <span>journalctl -xe</span>
+                      <span>ss -tulnp</span>
+                    </div>
+                  </aside>
+                </div>
+                <div class="b-status">
+                  <div class="l"><span class="acc">●</span><span>SSH 已连接</span><span>oe-node-01</span><span>UTF-8</span></div>
+                  <div class="r"><span>同步输入 关</span><span class="acc">补全 开</span><span>2.6.0</span></div>
+                </div>
+              </main>
+            </div>
+          </div>
+        </div>
+
+        <!-- ================= 方案 C ================= -->
+        <div class="scheme scheme-c" data-scheme="c">
+          <div class="win">
+            <div class="c-top">
+              <div class="c-brand"><span class="c-mark"><i></i></span><span class="c-name">openshell</span></div>
+              <nav class="c-menu"><span>文件</span><span>编辑</span><span>会话</span><span>工具</span><span>视图</span><span>帮助</span><span class="c-direct">网络拓扑</span><span class="c-direct">命令查询</span></nav>
+              <div class="c-actions">
+                <div class="c-searchbtn"><span>⌕</span>搜索会话或命令</div>
+                <button class="c-new">＋ 新建会话</button>
+              </div>
+            </div>
+            <div class="c-body">
+              <aside class="c-side">
+                <div class="c-side-head"><b>会话</b><span>9</span><span class="add">＋</span></div>
+                <div class="c-search"><span>⌕</span>搜索会话</div>
+                <div class="c-list">
+                  <div class="c-group">生产环境</div>
+                  <div class="c-row on"><i class="c-dot"></i><div class="c-meta"><span class="c-nm">oe-node-01</span><span class="c-hs">root@10.0.0.12:22</span></div><span class="c-pt">SSH</span></div>
+                  <div class="c-row"><i class="c-dot"></i><div class="c-meta"><span class="c-nm">oe-node-02</span><span class="c-hs">root@10.0.0.13:22</span></div><span class="c-pt">SSH</span></div>
+                  <div class="c-row"><i class="c-dot"></i><div class="c-meta"><span class="c-nm">db-master</span><span class="c-hs">dba@10.0.0.20:22</span></div><span class="c-pt">SSH</span></div>
+                  <div class="c-row"><i class="c-dot off"></i><div class="c-meta"><span class="c-nm">堡垒机-01</span><span class="c-hs">10.0.0.1:3389</span></div><span class="c-pt">RDP</span></div>
+                  <div class="c-group">测试环境</div>
+                  <div class="c-row"><i class="c-dot off"></i><div class="c-meta"><span class="c-nm">test-web-01</span><span class="c-hs">ops@10.0.1.21:22</span></div><span class="c-pt">SFTP</span></div>
+                  <div class="c-row"><i class="c-dot off"></i><div class="c-meta"><span class="c-nm">板卡调试串口</span><span class="c-hs">COM3 · 115200</span></div><span class="c-pt">SER</span></div>
+                </div>
+                <div class="c-side-foot"><span>导入会话</span><span>快速连接</span></div>
+              </aside>
+              <main class="c-main">
+                <div class="c-tabbar">
+                  <span class="c-tab act"><i></i>oe-node-01</span>
+                  <span class="c-tab off"><i></i>db-master</span>
+                  <span class="c-tab off"><i></i>本地终端</span>
+                  <span class="c-tabplus">＋</span>
+                  <span class="c-conn"><i></i>root@10.0.0.12 · 已连接</span>
+                </div>
+                <div class="c-workspace">
+                  <div class="c-term">
+                    <div class="term-body">
+                      <div class="tl dim">Last login: Tue Dec 29 19:42:10 2026 from 10.0.0.8</div>
+                      <div class="tl"><span class="prompt"><span class="u">root</span><span class="sig">@</span><span class="h">oe-node-01</span><span class="sig">:</span><span class="pth">~</span><span class="sig">]# </span></span>systemctl status nginx</div>
+                      <div class="tl"><span style="color:#4ade80">●</span> nginx.service - The nginx HTTP and reverse proxy server</div>
+                      <div class="tl">     Loaded: loaded (/usr/lib/systemd/system/nginx.service; enabled)</div>
+                      <div class="tl">     Active: <span style="color:#4ade80">active (running)</span> since Tue 2026-12-29 19:40:02 CST</div>
+                      <div class="tl dim">   Main PID: 2048 (nginx)   Tasks: 2 (limit: 49202)</div>
+                      <div class="tl"><span class="prompt"><span class="u">root</span><span class="sig">@</span><span class="h">oe-node-01</span><span class="sig">:</span><span class="pth">~</span><span class="sig">]# </span></span>sys<span class="cursor"></span>
+                        <div class="cmp" style="left:168px; top:22px;">
+                          <div class="cmp-row"><span class="cmp-cmd"><b>sys</b>ctl</span><span class="cmp-desc">查看/修改内核运行参数</span><span class="cmp-tag">系统</span></div>
+                          <div class="cmp-row sel"><span class="cmp-cmd"><b>sys</b>temctl</span><span class="cmp-desc">管理 systemd 服务与单元</span><span class="cmp-tag">openEuler · 系统</span></div>
+                          <div class="cmp-row"><span class="cmp-cmd"><b>sys</b>temd-analyze</span><span class="cmp-desc">分析启动耗时与单元依赖</span><span class="cmp-tag">openEuler · 系统</span></div>
+                          <div class="cmp-row"><span class="cmp-cmd"><b>sys</b>temd-run</span><span class="cmp-desc">以临时 systemd 单元运行命令</span><span class="cmp-tag">openEuler · 系统</span></div>
+                          <div class="cmp-foot"><span>Tab 补全 · ↑↓ 选择 · Esc 取消</span><span>共 4 项</span></div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="c-status">
+                  <span>就绪 · 已补全命令 systemctl</span>
+                  <div class="r"><span class="on">补全 开</span><span class="off">同步 关</span><span>UTF-8</span><span>v2.6.0</span></div>
+                </div>
+              </main>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <aside class="notes" aria-live="polite">
+      <div class="note-panel active" data-scheme="a">
+        <div class="note-kicker">方案 A</div>
+        <h2>深空精修</h2>
+        <p class="note-sub">保留现有骨架，把深空蓝做细、做透。</p>
+        <div class="note-tags"><span>改动最小</span><span>上手零成本</span><span>精致现代</span></div>
+        <ul>
+          <li><b>结构不变</b>：顶部菜单、左侧会话栏、标签栏、状态栏的位置与现版一致，老用户无需重新适应。</li>
+          <li><b>视觉升级</b>：面板分层（侧栏微透明、终端内嵌圆角卡片）、品牌渐变徽标、标签胶囊化、激活项左侧光条。</li>
+          <li><b>信息更清晰</b>：会话统一为「协议徽章 + 名称 + 主机地址 + 在线状态点」，状态栏开关做成小胶囊。</li>
+          <li><b>补全菜单</b>：深色玻璃浮层、前缀高亮、中文说明与 openEuler 标签，底部常驻快捷键提示。</li>
+        </ul>
+        <div class="note-foot">
+          <div><small>适合</small><b>希望更好看，但不想改习惯</b></div>
+          <div><small>实现成本</small><b>低 · 以 CSS 为主</b></div>
+        </div>
+      </div>
+
+      <div class="note-panel" data-scheme="b">
+        <div class="note-kicker">方案 B</div>
+        <h2>图标栏工作台</h2>
+        <p class="note-sub">像 IDE 一样组织会话与信息，效率优先。</p>
+        <div class="note-tags"><span>信息密度高</span><span>多会话友好</span><span>运维工作台</span></div>
+        <ul>
+          <li><b>最左 48px 图标栏</b>：会话、文件传输、命令库、网络拓扑、设置各占一个入口，释放顶部与侧栏空间。</li>
+          <li><b>顶部命令面板</b>：菜单收进图标与「更多」，中间改为快捷搜索 / 命令框（Ctrl+K），标题栏显示当前路径。</li>
+          <li><b>终端上下文条</b>：终端顶部显示「SSH · root@10.0.0.12 · openEuler 22.03 · 延迟」，右侧常驻快速命令面板。</li>
+          <li><b>补全菜单</b>：扁平列表更紧凑，与编辑器风格统一，选中项用实体色块标记。</li>
+        </ul>
+        <div class="note-foot">
+          <div><small>适合</small><b>同时管理大量会话的运维</b></div>
+          <div><small>实现成本</small><b>中 · 布局与交互调整</b></div>
+        </div>
+      </div>
+
+      <div class="note-panel" data-scheme="c">
+        <div class="note-kicker">方案 C</div>
+        <h2>纸白极简</h2>
+        <p class="note-sub">暖白纸感界面，深色终端成为唯一焦点。</p>
+        <div class="note-tags"><span>视觉最轻</span><span>长时间舒适</span><span>浅色默认</span></div>
+        <ul>
+          <li><b>浅色外壳 + 深色终端</b>：界面改为暖白纸感与墨色文字，终端保留深色圆角卡片，形成清晰焦点，也支持切回深色主题。</li>
+          <li><b>减少装饰</b>：去掉彩色协议块，改为细小的等宽文字标签；分组用轻标题替代分隔线，留白更大。</li>
+          <li><b>极简状态栏</b>：只保留关键开关与版本，去掉多余边框，补全开关用强调色文字呈现。</li>
+          <li><b>补全菜单</b>：在深色终端内使用同色系浮层，保证与终端观感连续。</li>
+        </ul>
+        <div class="note-foot">
+          <div><small>适合</small><b>白天办公、文档与记录较多</b></div>
+          <div><small>实现成本</small><b>中低 · 主题 + 少量结构</b></div>
+        </div>
+      </div>
+
+      <div class="hint">
+        切换方案：<kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>，或点击上方按钮。预览为静态示意，选定后可按你指定的配色与细节继续调整。
+      </div>
+    </aside>
+  </section>
+
+  <div class="page-foot">
+    <span>openshell UI 方案预览 · 2026-12-29 · 命令自动补全已在 2.6.0 当前界面中实现，界面改版不改变补全功能。</span>
+    <span>建议回复：方案 A / B / C（可附想保留或调整的细节）</span>
+  </div>
+
+  <script>
+    (function () {
+      const btns = Array.from(document.querySelectorAll('.scheme-btn'));
+      const schemes = Array.from(document.querySelectorAll('.scheme'));
+      const panels = Array.from(document.querySelectorAll('.note-panel'));
+      function activate(key) {
+        btns.forEach((b) => b.classList.toggle('active', b.dataset.scheme === key));
+        schemes.forEach((s) => s.classList.toggle('active', s.dataset.scheme === key));
+        panels.forEach((p) => p.classList.toggle('active', p.dataset.scheme === key));
+        try { history.replaceState(null, '', '#' + key); } catch (_) {}
+      }
+      btns.forEach((b) => b.addEventListener('click', () => activate(b.dataset.scheme)));
+      document.addEventListener('keydown', (e) => {
+        if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+        if (e.key === '1') activate('a');
+        else if (e.key === '2') activate('b');
+        else if (e.key === '3') activate('c');
+      });
+      const hash = (location.hash || '').replace('#', '').toLowerCase();
+      if (['a', 'b', 'c'].includes(hash)) activate(hash);
+    })();
+  </script>
+</body>
+</html>
