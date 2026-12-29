@@ -2834,6 +2834,9 @@ function feedTriggers(tab, chunk) {
   if (!fired.length) return;
   const reply = fired.map((x) => x.reply).join('');
   if (!reply) return;
+  // 触发后清空匹配缓冲：否则本次命中的文本会在 4096 窗口内留存，冷却（2s）结束后
+  // 任意无关输出会再次匹配到旧文本并重复自动发送（实测确认的误发路径）。
+  tab.triggerBuf = '';
   sendRawToTab(tab, reply);
   const p = fired[0].pattern;
   const label = p.length > 40 ? p.slice(0, 40) + '…' : p;

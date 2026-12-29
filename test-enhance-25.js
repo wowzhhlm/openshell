@@ -269,6 +269,7 @@ const pkg = require('./package.json');
 
   assert(/function feedTriggers\(/.test(rendererJs), '渲染层应实现触发器输出匹配');
   assert(/TTools\.matchTriggers\(/.test(rendererJs), '渲染层应调用 matchTriggers');
+  assert(/tab\.triggerBuf = '';\s*\n\s*sendRawToTab\(tab, reply\)/.test(rendererJs), '触发后应清空匹配缓冲，防止冷却结束后旧文本重复误发');
   assert(/function resolveJumpChain\(/.test(rendererJs), '渲染层应实现跳板链解析');
   assert(/function refreshAuthProfileSelect\(/.test(rendererJs), '渲染层应实现认证配置文件下拉');
   assert(/function fillJumpSessionSelect\(/.test(rendererJs), '渲染层应实现跳板机会话下拉');
@@ -282,7 +283,7 @@ const pkg = require('./package.json');
   });
   assert(html.includes('openshell 2.5'), '页面标题应为 2.5');
   assert(readme.includes('v2.5'), 'README 应包含 2.5 迭代说明');
-  assert.strictEqual(pkg.version, '2.5.0', 'package.json 版本应为 2.5.0');
+  assert.strictEqual(pkg.version, '2.5.1', 'package.json 版本应为 2.5.1');
 
   console.log('ENHANCE_25_ALL_PASS');
 })().catch((e) => {

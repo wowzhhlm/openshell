@@ -112,7 +112,7 @@ const pkg = JSON.parse(read('package.json'));
   assert(/localSize === remoteSize\) return \{ ok: true, bytes: 0, resumed: false, skipped: true \}/.test(main), '完整文件应跳过重复下载');
   assert(/resumed: offset > 0/.test(main), '应返回续传标记');
   // 版本
-  assert(/^2\.\d+\.0$/.test(pkg.version), 'package 版本应为 2.x.0');
+  assert(/^2\.\d+\.\d+$/.test(pkg.version), 'package 版本应为 2.x.y');
   assert(/ipcMain\.handle\('app:version', \(\) => '2\.\d'\)/.test(main), '主进程版本应为 2.x');
   assert(/openshell 2\.\d - 多协议终端/.test(main), '窗口标题应为 2.x');
   assert(!/openshell 2\.3/.test(html), '界面不应残留 2.3 版本号');
