@@ -13,6 +13,11 @@ const FW_KEY = 'openshell.forwarding.v1';
 const $ = (id) => document.getElementById(id);
 const tabs = new Map();
 let activeTabId = null;
+/* 2.7 多栏分屏：panes 为窗格列表（每个窗格承载一个标签的终端），activePaneId 为当前聚焦窗格 */
+const panes = [];
+let activePaneId = null;
+let paneSeq = 0;
+const MAX_PANES = 3;
 let tabSeq = 0;
 let editingSessionId = null;
 let selectedSftpRow = null;
@@ -288,7 +293,7 @@ function renderSessions() {
       discBtn.onclick = (e) => { e.stopPropagation(); disconnectSession(s); };
       const editBtn = document.createElement('button');
       editBtn.title = '编辑';
-      editBtn.textContent = '✎';
+      editBtn.textContent = '改';
       editBtn.onclick = (e) => { e.stopPropagation(); openSessionModal(s.id); };
       ops.append(connectBtn, discBtn, editBtn);
       row.append(dot, meta, ops);
@@ -332,7 +337,7 @@ async function loadSerialPorts(prefer) {
     o.value = '';
     o.textContent = '（未检测到可用串口设备）';
     sel.appendChild(o);
-    if (hint) hint.textContent = '未检测到本机串口设备：下拉框没有可选项。请插入 USB 转串口线/串口设备后点右侧「🔄」刷新。' +
+    if (hint) hint.textContent = '未检测到本机串口设备：下拉框没有可选项。请插入 USB 转串口线/串口设备后点右侧「刷新」。' +
       (err ? '（检测提示：' + err + '）' : '');
   } else {
     ports.forEach((p) => {
@@ -342,7 +347,7 @@ async function loadSerialPorts(prefer) {
       sel.appendChild(o);
     });
     if (hint) hint.textContent = '已从系统检测到 ' + ports.length + ' 个串口：' +
-      ports.map((p) => p.id).join('、') + '。插拔设备后可点「🔄」刷新。';
+      ports.map((p) => p.id).join('、') + '。插拔设备后可点「刷新」。';
   }
   if (keep) {
     const exists = [...sel.options].some((o) => o.value === keep);
@@ -489,7 +494,7 @@ function openSessionModal(id = null) {
   // 打开弹窗时复位为隐藏，避免上次切换留下的明文显示
   ['f-password', 'f-passphrase'].forEach((id) => { const el = $(id); if (el) el.type = 'password'; });
   ['btn-toggle-password', 'btn-toggle-passphrase'].forEach((id) => {
-    const b = $(id); if (b) { b.textContent = '👁'; b.title = '显示/隐藏密码'; b.classList.remove('on'); }
+    const b = $(id); if (b) { b.textContent = '显示'; b.title = '显示/隐藏密码'; b.classList.remove('on'); }
   });
   $('cred-hint').textContent = s ? '凭据已加密保存，留空表示不修改。' : '凭据将加密保存到本机，不写入会话文件。';
   $('btn-session-delete').classList.toggle('hidden', !s);
@@ -562,10 +567,13 @@ function toggleProtocolFields() {
 }
 
 /* ---------------- 标签与终端 ---------------- */
+function normalizeTheme(name) { return name === 'dark' || name === 'solarized' ? 'dark' : 'light'; }
+/* 终端配色：纸白（白天）与石墨（夜间）分别对应界面的浅色 / 深色背景 */
 function terminalTheme(name) {
-  if (name === 'light') return { background: '#ffffff', foreground: '#1f2329', cursor: '#2563eb', selectionBackground: '#bfdbfe' };
-  if (name === 'solarized') return { background: '#002b36', foreground: '#eee8d5', cursor: '#2aa198', selectionBackground: '#586e75' };
-  return { background: '#070d17', foreground: '#cbd5e1', cursor: '#38bdf8', selectionBackground: '#1e3a5f' };
+  if (normalizeTheme(name) === 'dark') {
+    return { background: '#121417', foreground: '#e6e8eb', cursor: '#5aa2ff', selectionBackground: '#2f4a6b' };
+  }
+  return { background: '#ffffff', foreground: '#1f2328', cursor: '#2563eb', selectionBackground: '#cfe0ff' };
 }
 /* 在 xterm 自绘滚动条上追加常驻的 ▲/▼ 按钮。
    ▲：向上翻看历史（一次一行，可按住连续）。
@@ -746,12 +754,246 @@ async function pasteToTerm(tab) {
   t.term.focus();
   status(`已粘贴 ${text.length} 个字符`);
 }
-function createTab(name, type = 'ssh') {
+/* ---------------- 2.7 多栏分屏：窗格管理 ----------------
+   每个窗格(.pane)由可选标题条(.pane-head)与终端容器(.pane-body)组成。
+   标签的 .terminal-slot / .cmpEl 在分配到窗格时移入 pane-body（position:relative）；
+   未显示的标签槽位留在 #terminal-host 下隐藏，xterm 缓冲区与连接保持更新。
+   每个窗格可独立显示一个会话，最多 3 栏；标签、连接、SFTP/日志等均不因关闭分屏而丢失。 */
+function paneById(id) { return panes.find((p) => p.id === id) || null; }
+function activePane() { return paneById(activePaneId); }
+function isSplit() { return panes.length > 1; }
+function isTabVisible(tab) { return !!tab && !!tab.paneId && !!tab.slot && tab.slot.classList.contains('active'); }
+function paneMeta(t) {
+  if (!t) return '';
+  const s = t.session;
+  if (s && s.host) return `${s.user ? s.user + '@' : ''}${s.host}${s.port ? ':' + s.port : ''}`;
+  return t.type === 'local' ? 'local' : (t.protocol || t.type || '');
+}
+function markActiveTabEl() {
+  tabs.forEach((t) => t.el.classList.toggle('active', t.id === activeTabId));
+}
+function refreshEmptyState() {
+  const empty = $('empty-state');
+  if (empty) empty.classList.toggle('hidden', tabs.size > 0 || isSplit());
+}
+function updatePaneChrome() {
+  const split = isSplit();
+  const host = $('terminal-host');
+  if (host) host.classList.toggle('split', split);
+  panes.forEach((p) => {
+    const t = p.tabId ? tabs.get(p.tabId) : null;
+    p.el.classList.toggle('active', p.id === activePaneId);
+    p.title.textContent = t ? (t.name || '终端') : '空窗格';
+    p.title.title = t ? (t.name || '') : '空分屏';
+    p.meta.textContent = paneMeta(t);
+    p.body.classList.toggle('is-empty', !t);
+    p.closeBtn.classList.toggle('hidden', !split);
+    p.splitBtn.classList.toggle('hidden', panes.length >= MAX_PANES);
+    p.dot.className = 'pane-dot' + (t && isLive(t) ? ' ok' : ' idle');
+  });
+  const btn = $('btn-tab-split');
+  if (btn) {
+    btn.textContent = split ? '退出分屏' : '分屏';
+    btn.classList.toggle('on', split);
+    btn.title = split
+      ? '退出分屏（其它窗格的会话保留在标签栏，可再点标签切回）'
+      : '左右分屏：同时显示多个会话，便于多机对照排障（也可右键标签或终端）';
+  }
+  refreshEmptyState();
+}
+function createPane(tabId) {
+  const id = 'pane-' + (++paneSeq);
+  const el = document.createElement('section');
+  el.className = 'pane';
+  el.dataset.paneId = id;
+  const head = document.createElement('div');
+  head.className = 'pane-head';
+  const dot = document.createElement('span');
+  dot.className = 'pane-dot idle';
+  const title = document.createElement('span');
+  title.className = 'pane-title';
+  const meta = document.createElement('span');
+  meta.className = 'pane-meta';
+  const spacer = document.createElement('span');
+  spacer.className = 'spacer';
+  const splitBtn = document.createElement('button');
+  splitBtn.type = 'button';
+  splitBtn.className = 'pane-btn pane-split';
+  splitBtn.textContent = '＋';
+  splitBtn.title = '在右侧增加分屏（最多 ' + MAX_PANES + ' 栏）';
+  splitBtn.onclick = (e) => { e.stopPropagation(); addPane(); };
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'pane-btn pane-close';
+  closeBtn.textContent = '×';
+  closeBtn.title = '关闭此分屏（连接保留在标签栏）';
+  closeBtn.onclick = (e) => { e.stopPropagation(); closePane(id); };
+  head.append(dot, title, meta, spacer, splitBtn, closeBtn);
+  const body = document.createElement('div');
+  body.className = 'pane-body';
+  const empty = document.createElement('div');
+  empty.className = 'pane-empty';
+  empty.textContent = '空分屏：双击左侧会话，或点击标签页在此窗格打开终端';
+  body.appendChild(empty);
+  el.append(head, body);
+  // 点哪个窗格就聚焦哪个窗格；空窗格也可成为下一次打开会话的落点
+  el.addEventListener('mousedown', () => {
+    if (activePaneId !== id) focusPane(id, true);
+  });
+  $('terminal-host').appendChild(el);
+  const pane = { id, el, head, body, empty, title, meta, dot, splitBtn, closeBtn, tabId: tabId || null };
+  panes.push(pane);
+  if (activePaneId == null) activePaneId = id;
+  return pane;
+}
+function initPanes() {
+  if (!panes.length) createPane(null);
+  if (!activePaneId && panes[0]) activePaneId = panes[0].id;
+  updatePaneChrome();
+}
+/* 把标签从窗格移出：标签与连接保留，槽位（含补全菜单节点）移回 terminal-host 隐藏 */
+function detachTabFromPane(tab) {
+  if (!tab || !tab.paneId) return;
+  const pane = paneById(tab.paneId);
+  if (pane) { pane.tabId = null; pane.body.classList.add('is-empty'); }
+  tab.paneId = null;
+  tab.slot.classList.remove('active');
+  const host = $('terminal-host');
+  if (host && tab.slot.parentElement !== host) host.appendChild(tab.slot);
+  if (tab.cmpEl && host && tab.cmpEl.parentElement !== host) host.appendChild(tab.cmpEl);
+  if (typeof hideCmdPopup === 'function') hideCmdPopup(tab);
+  if (typeof clearHighlightDecos === 'function') clearHighlightDecos(tab);
+}
+/* 把标签的终端槽位放进窗格并标记为可见（一个窗格同一时间只显示一个标签） */
+function assignTabToPane(tab, pane) {
+  if (!tab || !pane) return;
+  const prev = pane.tabId ? tabs.get(pane.tabId) : null;
+  if (prev && prev.id !== tab.id) detachTabFromPane(prev);
+  if (tab.paneId && tab.paneId !== pane.id) {
+    const old = paneById(tab.paneId);
+    if (old) { old.tabId = null; old.body.classList.add('is-empty'); }
+    tab.paneId = null;
+  }
+  pane.tabId = tab.id;
+  tab.paneId = pane.id;
+  pane.body.appendChild(tab.slot);
+  tab.slot.classList.add('active');
+  if (tab.cmpEl) pane.body.appendChild(tab.cmpEl);
+}
+function refitAllVisible() {
+  const list = panes.map((p) => (p.tabId ? tabs.get(p.tabId) : null)).filter(Boolean);
+  setTimeout(() => { list.forEach((t) => { try { if (tabs.has(t.id)) t.fit.fit(); } catch (_) {} }); }, 20);
+}
+function focusPane(paneId, fromPointer) {
+  const pane = paneById(paneId);
+  if (!pane) return;
+  if (pane.tabId) {
+    if (activePaneId === paneId && activeTabId === pane.tabId) { updatePaneChrome(); return; }
+    activateTab(pane.tabId, { focus: !fromPointer });
+    return;
+  }
+  activePaneId = paneId;
+  activeTabId = null;
+  markActiveTabEl();
+  updatePaneChrome();
+  refitAllVisible();
+}
+/* 新增一个分屏窗格：优先放入尚未显示的标签；没有则显示空窗格等待选择会话 */
+function addPane(opts) {
+  const o = opts || {};
+  if (panes.length >= MAX_PANES) {
+    if (!o.silent) status('最多支持 ' + MAX_PANES + ' 栏分屏');
+    return null;
+  }
+  const hidden = [...tabs.values()].filter((t) => !t.paneId);
+  const fillTab = o.fill === false ? null : (hidden[hidden.length - 1] || null);
+  const pane = createPane(null);
+  if (fillTab) {
+    assignTabToPane(fillTab, pane);
+    activateTab(fillTab.id);
+  } else {
+    activePaneId = pane.id;
+    activeTabId = null;
+    markActiveTabEl();
+    updatePaneChrome();
+    refitAllVisible();
+  }
+  return pane;
+}
+/* 关闭一个分屏窗格：其中的标签与连接保留在标签栏（隐藏），可随时点标签切回 */
+function closePane(paneId) {
+  if (panes.length <= 1) return;
+  const idx = panes.findIndex((p) => p.id === paneId);
+  if (idx < 0) return;
+  const pane = panes[idx];
+  const t = pane.tabId ? tabs.get(pane.tabId) : null;
+  if (t) detachTabFromPane(t);
+  pane.el.remove();
+  panes.splice(idx, 1);
+  const wasActive = activePaneId === paneId;
+  if (wasActive) {
+    const next = panes[Math.min(idx, panes.length - 1)];
+    activePaneId = next.id;
+    activeTabId = next.tabId || null;
+  }
+  updatePaneChrome();
+  if (wasActive) {
+    if (activeTabId) activateTab(activeTabId);
+    else {
+      // 当前窗格为空但仍有隐藏标签：回填最近一个，避免整片空白
+      const rest = [...tabs.values()].filter((x) => !x.paneId);
+      if (rest.length) activateTab(rest[rest.length - 1].id);
+      else { markActiveTabEl(); updatePaneChrome(); refitAllVisible(); }
+    }
+  } else refitAllVisible();
+  if (t) status('已关闭分屏「' + (t.name || '') + '」，连接保留在标签栏');
+}
+function toggleSplit() {
+  if (!isSplit()) {
+    const p = addPane();
+    if (!p) return;
+    if (p.tabId) status('已开始分屏：每个窗格显示不同会话，点击窗格即可切换输入焦点');
+    else status('已新增空分屏：双击左侧会话或在标签栏选择标签，即可在此窗格打开');
+    return;
+  }
+  // 退出分屏：保留第一个窗格，其余窗格关闭（标签全部保留在标签栏）
+  for (let i = panes.length - 1; i >= 1; i--) {
+    const p = panes[i];
+    const t = p.tabId ? tabs.get(p.tabId) : null;
+    if (t) detachTabFromPane(t);
+    p.el.remove();
+    panes.splice(i, 1);
+  }
+  activePaneId = panes[0].id;
+  activeTabId = panes[0].tabId || null;
+  updatePaneChrome();
+  if (activeTabId) activateTab(activeTabId);
+  else {
+    const rest = [...tabs.values()].filter((x) => !x.paneId);
+    if (rest.length) activateTab(rest[rest.length - 1].id);
+    else { markActiveTabEl(); refitAllVisible(); }
+  }
+  status('已退出分屏（其它会话保留在标签栏，点击标签即可切回）');
+}
+/* 在分屏中打开指定标签：优先复用空窗格，其次新建窗格（最多 3 栏），否则替换非当前窗格 */
+function openTabInSplit(tabId) {
+  const tab = tabs.get(tabId);
+  if (!tab) return;
+  if (tab.paneId) { focusPane(tab.paneId); status('该标签已在分屏中显示'); return; }
+  let pane = panes.find((p) => p.id !== activePaneId && !p.tabId) || null;
+  if (!pane && panes.length < MAX_PANES) pane = addPane({ fill: false, silent: true });
+  if (!pane) pane = panes.find((p) => p.id !== activePaneId) || activePane();
+  if (!pane) return;
+  activateTab(tabId, { paneId: pane.id });
+  status('已在分屏中打开：' + (tab.name || tabId));
+}
+
+function createTab(name, type = 'ssh', opts) {
   const id = `tab-${++tabSeq}`;
   // 2.6：命令自动补全状态。cmdLine 为用户在当前命令行输入的内容（按按键回放，不读取屏幕）；
   // cmp 为弹出菜单状态 { active, base, candidates, index, total }；cmpEl 为菜单节点。
   const tab = { id, name, type, term: null, fit: null, cwd: '.', serial: null, serialWriter: null, serialReading: false, onDataDisposable: null,
-    cmdLine: '', cmdSuppressed: false, cmp: null, cmpEl: null };
+    cmdLine: '', cmdSuppressed: false, cmp: null, cmpEl: null, paneId: null };
   tab.slot = document.createElement('div');
   tab.slot.className = 'terminal-slot';
   $('terminal-host').appendChild(tab.slot);
@@ -789,28 +1031,50 @@ function createTab(name, type = 'ssh') {
   tabs.set(id, tab);
   makeTerminal(tab);
   $('empty-state').classList.add('hidden');
-  activateTab(id);
+  // 2.7：「在分屏中打开会话」或右键标签「在右侧分屏打开」时，为新标签准备独立窗格
+  if (opts && opts.split) {
+    const ap = activePane();
+    if (ap && !ap.tabId) activateTab(id, { paneId: ap.id });
+    else {
+      const p = panes.length < MAX_PANES ? addPane({ fill: false, silent: true }) : null;
+      activateTab(id, p ? { paneId: p.id } : undefined);
+    }
+  } else activateTab(id);
   return tab;
 }
-function activateTab(id) {
+function activateTab(id, opts) {
+  const cur = tabs.get(id);
+  if (!cur) return;
   // 查找结果属于发起查找时的标签；切到其它标签时收起查找栏，避免"查找 A 标签、跳转 B 标签"
   if (findState.tabId && findState.tabId !== id && typeof resetFind === 'function') resetFind();
+  const o = opts || {};
+  // 2.7 分屏：标签已在某窗格中则聚焦该窗格；否则放入指定窗格或当前窗格（替换原标签）
+  let pane = o.paneId ? paneById(o.paneId) : (cur.paneId ? paneById(cur.paneId) : (activePane() || panes[0]));
+  if (!pane) pane = createPane(null);
+  if (cur.paneId !== pane.id) assignTabToPane(cur, pane);
+  activePaneId = pane.id;
   activeTabId = id;
-  tabs.forEach((t, key) => {
-    const on = key === id;
-    t.slot.classList.toggle('active', on);
+  tabs.forEach((t) => {
+    const on = t.id === id;
     t.el.classList.toggle('active', on);
-    if (on) {
-      setTimeout(() => { try { t.fit.fit(); t.term.focus(); } catch {} }, 10);
-      scheduleHighlights(t);
-    } else {
+    if (!isTabVisible(t)) {
       if (typeof hideCmdPopup === 'function') hideCmdPopup(t);
       if (typeof clearHighlightDecos === 'function') clearHighlightDecos(t);
+    } else if (!on) {
+      // 其它窗格中的可见终端：保留关键字高亮（便于多机对照），只隐藏补全菜单
+      if (typeof hideCmdPopup === 'function') hideCmdPopup(t);
     }
   });
+  updatePaneChrome();
+  setTimeout(() => {
+    try { cur.fit.fit(); } catch (_) {}
+    if (o.focus !== false) { try { cur.term.focus(); } catch (_) {} }
+    scheduleHighlights(cur);
+  }, 10);
+  // 窗格宽度/高度变化后其它可见窗格也重新 fit
+  refitAllVisible();
   // 切回标签时若补全菜单仍处于激活状态，重新显示并定位
-  const cur = tabs.get(id);
-  if (cur && cur.cmp && cur.cmp.active && typeof renderCmdPopup === 'function') renderCmdPopup(cur);
+  if (cur.cmp && cur.cmp.active && typeof renderCmdPopup === 'function') renderCmdPopup(cur);
 }
 async function closeTab(id) {
   const t = tabs.get(id);
@@ -832,19 +1096,29 @@ async function closeTab(id) {
   } else if (t.serial) { t.serialReading = false; try { t.serial.close(); } catch {} }
   if (t.term) { try { t.term.dispose(); } catch {} }
   if (t.cmpEl) { try { t.cmpEl.remove(); } catch {} }
+  const pane = t.paneId ? paneById(t.paneId) : null;
+  if (pane) { pane.tabId = null; pane.body.classList.add('is-empty'); }
+  t.paneId = null;
   t.slot.remove();
   t.el.remove();
   tabs.delete(id);
   refreshSessionOps();
   if (activeTabId === id) {
-    const rest = [...tabs.keys()];
-    if (rest.length) activateTab(rest[rest.length - 1]);
+    activeTabId = null;
+    // 分屏时优先聚焦其它窗格中的会话；否则切到标签栏最近一个标签（自动放入当前窗格）
+    const otherPane = isSplit() ? panes.find((p) => p.id !== activePaneId && p.tabId && tabs.has(p.tabId)) : null;
+    let nextId = otherPane ? otherPane.tabId : null;
+    if (!nextId) {
+      const rest = [...tabs.keys()];
+      if (rest.length) nextId = rest[rest.length - 1];
+    }
+    if (nextId) activateTab(nextId);
     else {
-      activeTabId = null;
-      $('empty-state').classList.remove('hidden');
+      markActiveTabEl();
+      updatePaneChrome();
       $('sftp-panel').classList.add('hidden');
     }
-  }
+  } else updatePaneChrome();
 }
 
 /* ---------------- 全局事件（主进程 → 渲染） ---------------- */
@@ -905,7 +1179,7 @@ function askConnectCredential(session, field) {
     input.value = '';
     input.placeholder = `请输入${label}` + (isKey ? '（可留空）' : '');
     input.type = 'password';
-    toggle.textContent = '👁';
+    toggle.textContent = '显示';
     modal.classList.remove('hidden');
     setTimeout(() => { try { input.focus(); } catch {} }, 30);
 
@@ -934,7 +1208,7 @@ function askConnectCredential(session, field) {
       e.preventDefault();
       const visible = input.type === 'text';
       input.type = visible ? 'password' : 'text';
-      toggle.textContent = visible ? '👁' : '🙈';
+      toggle.textContent = visible ? '显示' : '隐藏';
       input.focus();
     };
   });
@@ -1007,7 +1281,7 @@ async function connectIntoTab(tab, session, protocol) {
     term.writeln(`${cyan}◆ 第 ${tab.attempts} 次连接尝试${reset} ${dim}${new Date().toLocaleTimeString()}${reset}`);
     term.writeln('\x1b[90m────────────────────────────────────────\x1b[0m');
   } else {
-    let ver = '2.6';
+    let ver = '2.7';
     try { ver = await api.appVersion(); } catch (_) {}
     term.writeln(`${cyan}OpenShell ${ver}${reset} · ${protocol.toUpperCase()}`);
     term.writeln('Copyright (c) 2026 OpenShell contributors. All rights reserved.');
@@ -1152,7 +1426,7 @@ function showRdpLaunchInfo(session, r) {
   refreshSessionOps();
 }
 
-async function connectSession(session) {
+async function connectSession(session, opts) {
   const protocol = Fmt.normalizeProtocol(session.protocol);
   // 首次连接先输入密码/口令并询问是否保存；取消则不发起连接
   const prepared = await ensureCredentialBeforeConnect(session, protocol);
@@ -1186,7 +1460,7 @@ async function connectSession(session) {
   if (protocol === 'serial') { await openSerialTab(session); return; }
   // 本地终端：启动系统 shell
   if (protocol === 'local') {
-    const tab = createTab('本地终端', 'local');
+    const tab = createTab('本地终端', 'local', opts);
     tab.protocol = 'local';
     tab.session = stripInlineCreds(session);
     tab.connState = 'idle';
@@ -1211,7 +1485,7 @@ async function connectSession(session) {
   }
   // FTP：建立控制连接，文件列表通过 FTP 面板呈现
   if (protocol === 'ftp') {
-    const tab = createTab(session.name || `${session.user}@${session.host}`, 'ftp');
+    const tab = createTab(session.name || `${session.user}@${session.host}`, 'ftp', opts);
     tab.protocol = 'ftp';
     tab.session = stripInlineCreds(session);
     tab.sessionKey = session.id || `ftp|${session.host}|${session.port}|${session.user}`;
@@ -1233,8 +1507,9 @@ async function connectSession(session) {
     refreshSessionOps();
     return;
   }
-  // SSH / Telnet / RLOGIN / Raw / SFTP：优先复用同会话的失败/断开标签
-  let tab = findReusableTab(session);
+  // SSH / Telnet / RLOGIN / Raw / SFTP：优先复用同会话的失败/断开标签（在分屏中打开时不复用，新建标签放入新窗格）
+  const wantSplit = !!(opts && opts.split);
+  let tab = wantSplit ? null : findReusableTab(session);
   let reused = false;
   if (tab) {
     reused = true;
@@ -1243,7 +1518,7 @@ async function connectSession(session) {
     // 主动断开旧连接，清理主进程可能残留的 socket/转发资源
     try { api.sshDisconnect(tab.id); } catch {}
   } else {
-    tab = createTab(session.name || `${session.user}@${session.host}`, 'ssh');
+    tab = createTab(session.name || `${session.user}@${session.host}`, 'ssh', opts);
   }
   tab.protocol = protocol;
   if (reused) status(`正在原标签重新连接 ${session.host}`);
@@ -1280,7 +1555,7 @@ async function loadSftpDir(tab, dir) {
       up.className = 'sftp-row dir';
       const icon = document.createElement('span');
       icon.className = 'icon';
-      icon.textContent = '📁';
+      icon.textContent = 'DIR';
       const fname = document.createElement('span');
       fname.className = 'fname';
       fname.textContent = '..';
@@ -1296,7 +1571,7 @@ async function loadSftpDir(tab, dir) {
       row.dataset.name = String(entry.filename).toLowerCase();
       const icon = document.createElement('span');
       icon.className = 'icon';
-      icon.textContent = isDir ? '📁' : '📄';
+      icon.textContent = isDir ? 'DIR' : 'FILE';
       const fname = document.createElement('span');
       fname.className = 'fname';
       fname.textContent = entry.filename;
@@ -1425,15 +1700,25 @@ async function openSerialTab(session) {
 }
 
 /* ---------------- 偏好设置 ---------------- */
-function getPrefs() { return loadJSON(PREFS_KEY, { theme: 'dark', fontSize: 14, scrollback: 5000 }); }
+function getPrefs() { return loadJSON(PREFS_KEY, { theme: 'light', fontSize: 14, scrollback: 5000 }); }
+function updateThemeMenu(theme) {
+  const l = $('mi-theme-light'), d = $('mi-theme-dark');
+  if (l) l.classList.toggle('active', theme === 'light');
+  if (d) d.classList.toggle('active', theme === 'dark');
+}
 function applyPrefs() {
   const p = getPrefs();
-  document.body.dataset.theme = p.theme;
+  const theme = normalizeTheme(p.theme);
+  document.body.dataset.theme = theme;
+  const tt = terminalTheme(theme);
+  // 同步原生窗口背景，避免拖动/缩放窗口时闪出另一套底色
+  if (api && typeof api.setWindowBackground === 'function') { try { api.setWindowBackground(tt.background); } catch (_) {} }
   tabs.forEach((t) => {
     t.term.options.fontSize = p.fontSize;
-    t.term.options.theme = terminalTheme(p.theme);
+    t.term.options.theme = tt;
     setTimeout(() => { try { t.fit.fit(); } catch {} }, 10);
   });
+  updateThemeMenu(theme);
 }
 
 /* ---------------- 专注模式：左侧会话栏折叠 ---------------- */
@@ -1456,7 +1741,7 @@ function toggleSidebar() {
 
 function openSettings() {
   const p = getPrefs();
-  $('s-theme').value = p.theme;
+  $('s-theme').value = normalizeTheme(p.theme);
   $('s-fontsize').value = p.fontSize;
   $('s-scrollback').value = p.scrollback;
   if ($('s-copyonselect')) $('s-copyonselect').checked = !!p.copyOnSelect;
@@ -1885,7 +2170,7 @@ function bindPasswordToggle(btnId, inputId) {
     e.preventDefault();
     const visible = input.type === 'text';
     input.type = visible ? 'password' : 'text';
-    btn.textContent = visible ? '👁' : '🙈';
+    btn.textContent = visible ? '显示' : '隐藏';
     btn.title = visible ? '显示密码' : '隐藏密码';
     btn.classList.toggle('on', !visible);
     input.focus();
@@ -1965,7 +2250,7 @@ $('session-tree').addEventListener('contextmenu', (e) => {
   const menu = $('context-menu');
   menu.dataset.id = id;
   menu.style.left = Math.min(e.clientX, window.innerWidth - 190) + 'px';
-  menu.style.top = Math.min(e.clientY, window.innerHeight - 160) + 'px';
+  menu.style.top = Math.min(e.clientY, window.innerHeight - 200) + 'px';
   menu.classList.remove('hidden');
 });
 document.addEventListener('click', () => {
@@ -1989,6 +2274,7 @@ document.querySelectorAll('#term-context-menu button[data-action]').forEach((btn
     const tab = tabs.get(tabId) || currentTab();
     const action = btn.dataset.action;
     hideTermMenu();
+    if (action === 'toggle-split') { toggleSplit(); return; }
     if (!tab) { alert('当前没有终端标签。'); return; }
     if (action === 'copy') copyTermSelection(tab);
     else if (action === 'paste') pasteToTerm(tab);
@@ -1999,6 +2285,7 @@ document.querySelectorAll('#term-context-menu button[data-action]').forEach((btn
       if (s) reconnectTab(tab, s);
       else status('该标签没有关联会话，请从左侧会话列表重新连接。');
     }
+    else if (action === 'split-tab') openTabInSplit(tab.id);
   };
 });
 document.querySelectorAll('#context-menu button[data-action]').forEach((btn) => {
@@ -2010,6 +2297,7 @@ document.querySelectorAll('#context-menu button[data-action]').forEach((btn) => 
     if (!s) return;
     const action = btn.dataset.action;
     if (action === 'connect') connectSession(s);
+    else if (action === 'connect-split') connectSession(s, { split: true });
     else if (action === 'disconnect') disconnectSession(s);
     else if (action === 'edit') openSessionModal(s.id);
     else if (action === 'duplicate') {
@@ -2032,7 +2320,7 @@ document.querySelectorAll('#context-menu button[data-action]').forEach((btn) => 
 });
 
 /* 批量导入事件 */
-$('btn-batch-import').onclick = openBatchImport;
+if ($('btn-batch-import')) $('btn-batch-import').onclick = openBatchImport;
 $('btn-bi-files').onclick = async () => {
   const files = await api.selectImportFiles();
   if (files && files.length) addImportFiles(files);
@@ -2049,7 +2337,7 @@ $('btn-bi-do').onclick = doBatchImport;
 
 /* 批量导出事件 */
 $('be-all').onchange = (e) => { $('be-group').disabled = e.target.checked; };
-$('btn-batch-export').onclick = openBatchExport;
+if ($('btn-batch-export')) $('btn-batch-export').onclick = openBatchExport;
 $('btn-be-pick').onclick = async () => {
   const dir = await api.selectExportDir();
   if (dir) $('be-dir').value = dir;
@@ -2073,8 +2361,9 @@ function selectedSession() {
   return selectedSessionId ? getSessions().find((s) => s.id === selectedSessionId) : null;
 }
 function setThemeAndSave(theme) {
-  const p = getPrefs(); p.theme = theme;
+  const p = getPrefs(); p.theme = normalizeTheme(theme);
   saveJSON(PREFS_KEY, p); applyPrefs();
+  status(p.theme === 'dark' ? '已切换为深色背景（石墨 · 夜间）' : '已切换为浅色背景（纸白 · 白天）');
 }
 const menuActions = {
   'copy-selection': async () => {
@@ -2149,11 +2438,11 @@ const menuActions = {
   'settings': openSettings,
   'theme-dark': () => setThemeAndSave('dark'),
   'theme-light': () => setThemeAndSave('light'),
-  'theme-solarized': () => setThemeAndSave('solarized'),
+  'toggle-split': () => toggleSplit(),
   'font-larger': () => { const p = getPrefs(); p.fontSize = Math.min(24, (p.fontSize || 14) + 1); saveJSON(PREFS_KEY, p); applyPrefs(); },
   'font-smaller': () => { const p = getPrefs(); p.fontSize = Math.max(10, (p.fontSize || 14) - 1); saveJSON(PREFS_KEY, p); applyPrefs(); },
   'about': async () => {
-    let ver = '2.6';
+    let ver = '2.7';
     try { ver = await api.appVersion(); } catch (_) {}
     const mode = outputPaths.portable ? '免安装模式（数据随程序目录）' : '标准模式';
     alert(`openshell ${ver}\n开源 · 多协议 · 无注册 · 无有效期\n\n运行模式：${mode}\n默认输出目录：\n${outputPaths.root}\n\n许可证：MIT`);
@@ -2180,6 +2469,7 @@ document.querySelectorAll('.menu-direct[data-action]').forEach((btn) => {
 function bind(id, handler) { const el = $(id); if (el) el.onclick = handler; }
 // 分界线按钮：点击隐藏 / 显示侧栏；隐藏后按钮仍在最左侧可再次点击
 bind('sidebar-handle', toggleSidebar);
+bind('btn-tab-split', toggleSplit);
 // Ctrl+Alt+B：备用快捷键；避开终端常用的 Ctrl+B，不干扰 Shell 快捷键
 document.addEventListener('keydown', (e) => {
   if (!(e.ctrlKey && e.altKey && !e.metaKey)) return;
@@ -2254,7 +2544,7 @@ $('btn-script-run').onclick = async () => {
 };
 
 $('btn-sftp-close').onclick = () => $('sftp-panel').classList.add('hidden');
-$('btn-sftp-toggle').onclick = toggleSftp;
+if ($('btn-sftp-toggle')) $('btn-sftp-toggle').onclick = toggleSftp;
 $('btn-sftp-refresh').onclick = () => { const t = currentTab(); if (t && t.type === 'ssh') loadSfptdirSafe(t, t.cwd); };
 $('btn-sftp-up').onclick = () => { const t = currentTab(); if (t && t.type === 'ssh') loadSfptdirSafe(t, posixDirname(t.cwd)); };
 $('btn-sftp-upload').onclick = () => $('upload-file').click();
@@ -2552,7 +2842,7 @@ function clearHighlightDecos(tab) {
 function applyHighlights(tab) {
   if (!tab || !tab.term) return;
   disposeDecos(tab.hlDecos);
-  if (tab.id !== activeTabId) return;           // 只为当前可见标签着色，避免后台标签无谓开销
+  if (!isTabVisible(tab)) return;                // 只为当前可见的终端着色（分屏时各窗格同时着色）
   const rules = highlightRules();
   if (!rules.length) return;
   try {
@@ -2602,7 +2892,7 @@ function scheduleHighlights(tab) {
 function refreshAllHighlights() {
   tabs.forEach((t) => {
     clearHighlightDecos(t);
-    if (t.id === activeTabId) applyHighlights(t);
+    if (isTabVisible(t)) applyHighlights(t);
   });
 }
 
@@ -2978,7 +3268,7 @@ function updateCompletion(tab) {
   renderCmdPopup(tab);
 }
 function positionCmdPopup(tab) {
-  const el = tab.cmpEl, host = $('terminal-host'), term = tab.term;
+  const el = tab.cmpEl, host = (el && el.parentElement) || $('terminal-host'), term = tab.term;
   if (!el || !host || !term || !term.element) return;
   const screen = term.element.querySelector('.xterm-screen');
   if (!screen) return;
@@ -3159,13 +3449,14 @@ if (!api || !Fmt || !Terminal || !FitAddon || !TTools || !window.CommandDict) {
         outputPaths = d;
         if ($('be-dir') && !$('be-dir').value) $('be-dir').value = d.exports;
         const sr = $('status-right');
-        if (sr) sr.textContent = 'openshell 2.6 · MIT · ' + (d.portable ? '免安装模式 · 数据目录 ' + d.root : '输出目录 ' + d.root);
+        if (sr) sr.textContent = 'openshell 2.7 · MIT · ' + (d.portable ? '免安装模式 · 数据目录 ' + d.root : '输出目录 ' + d.root);
       }
     }).catch(() => {});
   }
   renderSessions();
   applyPrefs();
   applySidebar();
+  initPanes();
   initTerminalTools();
   // 会话参数编辑：常规 / 串口 / RLOGIN / RDP / 保持活动 / 日志标签切换
   initSessionTabs();

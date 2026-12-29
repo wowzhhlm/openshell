@@ -109,7 +109,7 @@ assert(html.indexOf('src="command-dict.js"') > 0 && html.indexOf('src="command-d
 assert(html.includes('id="s-autocomplete"'), '设置中应有补全开关');
 assert(html.includes('id="btn-autocomplete"'), '状态栏应有补全开关按钮');
 assert(html.includes('data-action="autocomplete-toggle"'), '工具菜单应有补全开关');
-assert(/openshell 2\.6/.test(html), '页面标题应为 openshell 2.6');
+assert(/openshell 2\.\d/.test(html), '页面标题应为 openshell 2.x');
 
 const css = read('src/styles.css');
 assert(css.includes('.cmd-popup'), '样式应包含候选菜单');
@@ -118,7 +118,7 @@ assert(css.includes('.cmd-tag.oe'), '样式应包含 openEuler 标签');
 
 const main = read('src/main.js');
 assert(/ipcMain\.handle\('app:version', \(\) => '2\.\d+'\)/.test(main), 'app:version 应为 2.x');
-assert(/v2\.6/.test(read('README.md')), 'README 应包含 2.6 迭代说明');
+assert(/v2\.\d/.test(read('README.md')), 'README 应包含最新迭代说明');
 
 assert(/^2\.\d+\.\d+$/.test(pkg.version), 'package.json 版本应为 2.x.y');
 

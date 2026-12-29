@@ -221,7 +221,8 @@ function createWindow() {
     height: 900,
     minWidth: 960,
     minHeight: 640,
-    title: 'openshell 2.6 - 多协议终端与网络拓扑配置工具',
+    backgroundColor: '#ffffff',
+    title: 'openshell 2.7 - 多协议终端与网络拓扑配置工具',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
@@ -253,7 +254,11 @@ function decodeTextBuffer(buf) {
 }
 
 /* ---------------- 窗口与对话框 ---------------- */
-ipcMain.handle('app:version', () => '2.6');
+ipcMain.handle('app:version', () => '2.7');
+ipcMain.on('ui:setBackground', (_event, color) => {
+  const hex = typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color) ? color : null;
+  if (hex && mainWindow && !mainWindow.isDestroyed()) mainWindow.setBackgroundColor(hex);
+});
 ipcMain.handle('app:outputDirs', () => ({
   root: OUTPUT_ROOT, exports: EXPORT_DIR, downloads: DOWNLOAD_DIR, reports: REPORT_DIR,
   logs: LOG_DIR, portable: PORTABLE_MODE, appDir: APP_DIR

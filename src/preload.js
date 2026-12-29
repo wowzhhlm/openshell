@@ -53,7 +53,8 @@ const SEND_CHANNELS = [
   'local:disconnect',
   'ftp:close',
   'log:write',
-  'log:end'
+  'log:end',
+  'ui:setBackground'
 ];
 
 const ON_CHANNELS = [
@@ -78,6 +79,8 @@ const send = (channel, ...args) => {
 contextBridge.exposeInMainWorld('openshell', {
   // 同步通知主进程"当前右键在终端区域"，抑制原生编辑菜单，避免与终端自定义菜单冲突
   setContextGuard: (v) => { try { ipcRenderer.sendSync('ctx:guard', !!v); } catch (_) {} },
+  // 2.7 主题切换时同步原生窗口背景色，避免拖动/缩放窗口时闪出错误底色
+  setWindowBackground: (color) => send('ui:setBackground', color),
   appVersion: () => invoke('app:version'),
   outputDirs: () => invoke('app:outputDirs'),
   openOutputDir: (which) => invoke('app:openPath', which),

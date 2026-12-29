@@ -99,7 +99,7 @@ const pkg = JSON.parse(read('package.json'));
   assert(/function applyHighlights\(/.test(js) && /term\.onWriteParsed\(/.test(js), '输出后应刷新高亮');
   assert(/allowProposedApi: true/.test(js), 'xterm 装饰 API 需要开启 allowProposedApi');
   assert(/term\.onScroll\(/.test(js), '滚动后应刷新可见区高亮');
-  assert(/if \(tab\.id !== activeTabId\) return;\s*\/\/ 只为当前可见标签着色/.test(js), '高亮仅作用于可见标签');
+  assert(/if \(!isTabVisible\(tab\)\) return;\s*\/\/ 只为当前可见的终端着色/.test(js), '高亮作用于所有可见终端（分屏时各窗格同时着色）');
   assert(/highlightsText: \$\('s-highlights'\)/.test(js) && /\.\.\.prev/.test(js), '保存设置时应合并保留其它偏好');
   // 快速命令
   assert(/function sendQuickCommand\(/.test(js) && /writeToTab\(tab, text \+ '\\r'\)/.test(js), '快速命令应发送命令并回车');

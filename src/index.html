@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self';" />
-  <title>openshell 2.6 · 多协议终端与网络拓扑配置工具</title>
+  <title>openshell 2.7 · 多协议终端与网络拓扑配置工具</title>
   <link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div class="app">
     <header class="topbar">
-      <div class="brand"><span class="brand-mark">OS</span><span>openshell</span><small>开源 · 多协议 · 无注册 · 无有效期</small></div>
+      <div class="brand"><span class="brand-mark">OS</span><span>openshell</span></div>
       <nav class="menubar" id="menubar">
         <div class="menu">
           <button class="menu-trigger">文件</button>
@@ -52,8 +52,8 @@
             <button data-action="close-current">关闭当前标签</button>
           </div>
         </div>
-        <button class="menu-direct" data-action="topology" title="打开网络拓扑与交换机配置生成（独立窗口，点击直达）">🌐 网络拓扑与配置生成</button>
-        <button class="menu-direct" data-action="linux-cmd" title="查询 Linux 常用命令中文说明（离线，点击直达）">📖 Linux 命令查询</button>
+        <button class="menu-direct" data-action="topology" title="打开网络拓扑与交换机配置生成（独立窗口，点击直达）">网络拓扑与配置生成</button>
+        <button class="menu-direct" data-action="linux-cmd" title="查询 Linux 常用命令中文说明（离线，点击直达）">Linux 命令查询</button>
         <div class="menu">
           <button class="menu-trigger">工具</button>
           <div class="menu-popup">
@@ -75,11 +75,12 @@
         <div class="menu">
           <button class="menu-trigger">视图</button>
           <div class="menu-popup">
-            <button data-action="theme-dark">深空蓝主题（默认）</button>
-            <button data-action="theme-light">浅色主题</button>
-            <button data-action="theme-solarized">Solarized 主题</button>
-          <hr />
-          <button data-action="font-larger">放大字体</button>
+            <button data-action="theme-light" id="mi-theme-light">浅色背景（纸白 · 白天）</button>
+            <button data-action="theme-dark" id="mi-theme-dark">深色背景（石墨 · 夜间）</button>
+            <hr />
+            <button data-action="toggle-split">左右分屏（开 / 关）</button>
+            <hr />
+            <button data-action="font-larger">放大字体</button>
             <button data-action="font-smaller">缩小字体</button>
           </div>
         </div>
@@ -92,10 +93,7 @@
         </div>
       </nav>
       <div class="top-actions">
-        <button id="btn-new-session" class="primary">＋ 新建会话</button>
-        <button id="btn-sftp-toggle">文件传输</button>
-        <button id="btn-batch-import">批量导入</button>
-        <button id="btn-batch-export">批量导出</button>
+        <button id="btn-new-session" class="primary"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>新建会话</button>
       </div>
     </header>
 
@@ -107,15 +105,17 @@
         </div>
         <input id="session-filter" class="search" type="search" placeholder="搜索会话…" />
         <div id="session-tree" class="session-tree"></div>
-        <div class="export-box">
-          <div class="export-title">快速导出（全部会话 · 需选择目录）</div>
-          <label class="check export-pw"><input id="opt-include-password" type="checkbox" checked /> 导出密码（用主密码加密）</label>
-          <button id="btn-export-openshell">OpenShell JSON</button>
-          <button id="btn-export-xshell">Xshell（.xsh）</button>
-          <button id="btn-export-securecrt">SecureCRT（.ini）</button>
-          <hr />
-          <button id="btn-open-export-dir">打开默认导出目录</button>
-        </div>
+        <details class="export-box">
+          <summary>导出会话（全部 · 需选择目录）</summary>
+          <div class="export-box-body">
+            <label class="export-pw"><input id="opt-include-password" type="checkbox" checked /> 导出密码（用主密码加密）</label>
+            <button id="btn-export-openshell">OpenShell JSON</button>
+            <button id="btn-export-xshell">Xshell（.xsh）</button>
+            <button id="btn-export-securecrt">SecureCRT（.ini）</button>
+            <hr />
+            <button id="btn-open-export-dir">打开默认导出目录</button>
+          </div>
+        </details>
         <div class="sidebar-foot">
           <button id="btn-quick-connect">快速连接</button>
         </div>
@@ -125,7 +125,10 @@
       <div id="sidebar-handle" class="sidebar-handle" role="button" tabindex="0" title="点击隐藏会话栏，再点显示"><span>‹</span></div>
 
       <main class="main">
-        <div id="tabbar" class="tabbar"></div>
+        <div class="tabrow">
+          <div id="tabbar" class="tabbar"></div>
+          <button id="btn-tab-split" class="tabbar-tool" type="button" title="左右分屏：同时显示多个会话，便于多机对照排障（也可右键标签或终端）">分屏</button>
+        </div>
         <div id="quickcmd-bar" class="quickcmd-bar hidden">
           <span class="quickcmd-title">快速命令</span>
           <div id="quickcmd-list" class="quickcmd-list"></div>
@@ -143,10 +146,10 @@
           </div>
           <div id="terminal-host" class="terminal-host">
             <div id="empty-state" class="empty-state">
-              <h2>openshell 2.6</h2>
+              <h2>openshell 2.7</h2>
               <p>从左侧选择会话，或点击“新建会话”开始连接。</p>
               <p class="muted">支持 SSH、Telnet、RLOGIN、SFTP、FTP、RDP、串口、本地终端与原始 TCP。</p>
-              <p class="muted">内置网络拓扑绘制、交换机配置自动生成、Linux 命令查询。</p>
+              <p class="muted">顶栏「视图」可切换浅色 / 深色背景与左右分屏；侧栏分界线按钮可隐藏会话栏。</p>
               <p class="muted">会话可右键编辑；导出密码受主密码保护。</p>
             </div>
           </div>
@@ -172,7 +175,7 @@
           <span class="status-right">
             <button id="btn-sync-input" class="status-toggle" title="开启后，输入会同时发送到所有已连接的终端标签（仅当前活动标签的输入被广播）">同步输入：关</button>
             <button id="btn-autocomplete" class="status-toggle" title="输入命令首字母自动匹配（Linux / openEuler 常用命令）；Tab 补全，↑↓ 选择，Esc 取消">补全：开</button>
-            <span id="status-right">openshell 2.6 · MIT · 输出目录 D:\openshell</span>
+            <span id="status-right">openshell 2.7 · MIT · 输出目录 D:\openshell</span>
           </span>
         </footer>
       </main>
@@ -224,13 +227,13 @@
               </select>
             </label>
             <label id="lbl-password">密码
-              <span class="input-row"><input id="f-password" type="password" autocomplete="new-password" /><button id="btn-toggle-password" class="toggle-pw" type="button" title="显示/隐藏密码">👁</button></span>
+              <span class="input-row"><input id="f-password" type="password" autocomplete="new-password" /><button id="btn-toggle-password" class="toggle-pw" type="button" title="显示/隐藏密码">显示</button></span>
             </label>
             <label id="lbl-key" class="hidden">私钥文件
               <span class="input-row"><input id="f-keyfile" type="text" placeholder="选择 .pem / .key 文件" /><button id="btn-pick-key">选择</button></span>
             </label>
             <label id="lbl-passphrase">密钥口令（可选）
-              <span class="input-row"><input id="f-passphrase" type="password" autocomplete="new-password" /><button id="btn-toggle-passphrase" class="toggle-pw" type="button" title="显示/隐藏口令">👁</button></span>
+              <span class="input-row"><input id="f-passphrase" type="password" autocomplete="new-password" /><button id="btn-toggle-passphrase" class="toggle-pw" type="button" title="显示/隐藏口令">显示</button></span>
             </label>
           </div>
           <p id="protocol-hint" class="muted cred-hint">SSH：加密终端连接，支持密码与私钥认证。</p>
@@ -271,7 +274,7 @@
             <label>端口号(P)
               <span class="input-row">
                 <select id="f-serial-port" aria-label="系统检测到的串口"></select>
-                <button id="btn-serial-refresh" type="button" title="重新检测系统串口">🔄</button>
+                <button id="btn-serial-refresh" type="button" title="重新检测系统串口">刷新</button>
               </span>
             </label>
             <label>波特率(B)
@@ -420,6 +423,7 @@
   <!-- 会话右键菜单 -->
   <div id="context-menu" class="context-menu hidden">
     <button data-action="connect">连接</button>
+    <button data-action="connect-split">在分屏中打开</button>
     <button data-action="disconnect">断开连接</button>
     <button data-action="edit">编辑会话</button>
     <button data-action="duplicate">复制会话</button>
@@ -435,6 +439,9 @@
     <hr />
     <button data-action="clear">清空终端</button>
     <button data-action="reconnect">重新连接</button>
+    <hr />
+    <button data-action="split-tab">在右侧分屏打开此标签</button>
+    <button data-action="toggle-split">左右分屏（开 / 关）</button>
   </div>
 
   <!-- 批量导入 -->
@@ -503,7 +510,7 @@
       <p class="muted">按公开产品文档与常见配置格式整理，仅供选型参考，不代表逐版本精确核对。</p>
       <div class="compare-scroll">
         <table class="compare-table">
-          <thead><tr><th>功能类别</th><th>OpenShell 2.6</th><th>Xshell 8</th><th>SecureCRT 9</th></tr></thead>
+          <thead><tr><th>功能类别</th><th>OpenShell 2.7</th><th>Xshell 8</th><th>SecureCRT 9</th></tr></thead>
           <tbody>
             <tr><td>SSH 终端</td><td class="yes">支持（密码 / 私钥）</td><td class="yes">支持</td><td class="yes">支持</td></tr>
             <tr><td>Telnet</td><td class="yes">支持（自动登录可选）</td><td class="yes">支持</td><td class="yes">支持</td></tr>
@@ -524,7 +531,8 @@
             <tr><td>命令自动补全</td><td class="yes">Linux / openEuler 常用命令首字母匹配，Tab 补全、↑↓ 选择</td><td class="part">仅远端 Shell 补全</td><td class="part">仅远端 Shell 补全</td></tr>
             <tr><td>SFTP 续传 / 过滤</td><td class="yes">断点续传下载、目录名称过滤</td><td class="yes">支持</td><td class="yes">支持</td></tr>
             <tr><td>端口转发 / 脚本</td><td class="yes">本地转发 / 逐行发送</td><td class="yes">支持</td><td class="yes">支持</td></tr>
-            <tr><td>主题与界面</td><td class="yes">深空蓝 / 浅色 / Solarized</td><td class="yes">多主题</td><td class="yes">多主题</td></tr>
+            <tr><td>多栏分屏对照</td><td class="yes">左右分屏（最多 3 栏），各窗格独立会话、可配合同步输入</td><td class="yes">支持</td><td class="yes">支持</td></tr>
+            <tr><td>主题与界面</td><td class="yes">纸白（白天）/ 石墨（夜间）两种极简主题，命令补全浮层半透明</td><td class="yes">多主题</td><td class="yes">多主题</td></tr>
             <tr><td>注册与有效期</td><td class="yes">无需注册，无有效期</td><td class="part">个人免费 / 商用授权</td><td class="part">商业授权</td></tr>
             <tr><td>许可证</td><td class="yes">MIT 开源</td><td class="part">专有软件</td><td class="part">专有软件</td></tr>
           </tbody>
@@ -539,11 +547,10 @@
     <div class="modal-box small">
       <div class="modal-head"><h3>设置</h3><button class="modal-close">×</button></div>
       <div class="form-grid">
-        <label>主题
+        <label>主题（也可在顶栏「视图」菜单快速切换昼夜背景）
           <select id="s-theme">
-            <option value="dark">深空蓝（默认）</option>
-            <option value="light">浅色</option>
-            <option value="solarized">Solarized Dark</option>
+            <option value="light">浅色 · 纸白（白天）</option>
+            <option value="dark">深色 · 石墨（夜间）</option>
           </select>
         </label>
         <label>字体大小<input id="s-fontsize" type="number" value="14" min="10" max="24" /></label>
@@ -561,7 +568,7 @@
       <label class="block-label">认证配置文件（每行一条：名称 | 用户名 | 密码/私钥 | 私钥路径；密码不存入配置）
         <textarea id="s-authprofiles" rows="3" spellcheck="false" placeholder="运维账号 | ops | password&#10;堡垒机密钥 | ops | privatekey | D:\keys\id_rsa"></textarea>
       </label>
-      <p class="muted">终端操作：在终端区域或标签页上右键菜单可复制/粘贴/全选/重连；快捷键 Ctrl+Shift+C 复制、Ctrl+Shift+V 粘贴、Ctrl+Shift+A 全选、Ctrl+F 查找。输入命令首字母会弹出 Linux / openEuler 常用命令候选：Tab 补全、↑↓ 选择（命令行实时切换）、Enter 执行、Esc 取消；可在状态栏「补全」按钮或本设置中关闭。会话栏与工作区分界线上的按钮可隐藏 / 显示会话栏；右侧滚动条常驻，可随时向下拖动查看最新输出，无需 clear 清屏。</p>
+      <p class="muted">终端操作：在终端区域或标签页上右键菜单可复制/粘贴/全选/重连；快捷键 Ctrl+Shift+C 复制、Ctrl+Shift+V 粘贴、Ctrl+Shift+A 全选、Ctrl+F 查找。输入命令首字母会弹出半透明的 Linux / openEuler 常用命令候选：Tab 补全、↑↓ 选择（命令行实时切换）、Enter 执行、Esc 取消；可在状态栏「补全」按钮或本设置中关闭。会话栏与工作区分界线上的按钮可隐藏 / 显示会话栏；顶栏「视图」可切换浅色/深色背景与左右分屏（每个窗格独立会话，右键标签或终端亦可在右侧分屏打开）；右侧滚动条常驻，可随时向下拖动查看最新输出，无需 clear 清屏。</p>
       <div class="modal-foot"><span class="spacer"></span><button id="btn-settings-save" class="primary">保存</button></div>
     </div>
   </div>
@@ -616,7 +623,7 @@
       <p class="muted" id="cc-desc">该会话尚未保存密码，请输入后继续连接。</p>
       <div class="form-grid">
         <label id="cc-label"><span id="cc-label-text">密码</span>
-          <span class="input-row"><input id="cc-password" type="password" autocomplete="off" placeholder="请输入" /><button id="cc-toggle" class="toggle-pw" type="button" title="显示/隐藏">👁</button></span>
+          <span class="input-row"><input id="cc-password" type="password" autocomplete="off" placeholder="请输入" /><button id="cc-toggle" class="toggle-pw" type="button" title="显示/隐藏">显示</button></span>
         </label>
       </div>
       <p class="muted">输入后还会询问「是否保存」，保存的凭据由系统加密，不写入会话文件。</p>
@@ -642,7 +649,7 @@
   <!-- Linux 命令查询：非模态浮动面板（可拖动 / 可缩放 / 可收起，不遮挡终端输入） -->
   <div id="linux-modal" class="float-panel hidden" role="dialog" aria-label="Linux 命令查询">
     <div id="linux-drag-handle" class="float-head" title="按住标题栏拖动；双击复位到默认位置">
-      <span class="float-title">📖 Linux 命令查询</span>
+      <span class="float-title">Linux 命令查询</span>
       <span class="float-hint">可拖动 · 可缩放 · 边查边在终端输入</span>
       <div class="float-tools">
         <button id="linux-btn-peek" class="float-btn" type="button" title="半透明模式：鼠标移入恢复清晰，方便看下方终端">◐</button>
