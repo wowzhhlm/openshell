@@ -106,7 +106,7 @@ assert(!emoji.test(js.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, ''))
 
 assert(/^2\.\d+\.\d+$/.test(pkg.version), 'package.json 版本应为 2.x.y');
 assert(/<title>openshell 2\.\d/.test(html), '页面标题应为 openshell 2.x');
-assert(/title: 'openshell 2\.\d+ - /.test(main) && /ipcMain\.handle\('app:version', \(\) => '2\.\d+'\)/.test(main), '主进程标题与版本应为 2.x');
+assert(/title: 'openshell 2\.\d+(?:\.\d+)? - /.test(main) && /ipcMain\.handle\('app:version', \(\) => '2\.\d+(?:\.\d+)?'\)/.test(main), '主进程标题与版本应为 2.x');
 assert(/window\.addEventListener\('resize', \(\) => \{\s*\/\/[^\n]*\n\s*if \(Date\.now\(\) < fitSuppressedUntil\) return;\s*tabs\.forEach\(\(t\) => \{ try \{ t\.fit\.fit\(\); \} catch \{\} \}\);\s*\}\);/.test(js),
   '窗口缩放仍应重新 fit 所有终端（侧栏收放过渡期间的中间尺寸除外）');
 

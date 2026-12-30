@@ -342,3 +342,47 @@ body[data-theme="dark"] .form-group select {
 .ctx-item .ico { width: 13px; height: 13px; color: var(--text-muted); }
 .donate-text { color: var(--text-muted); }
 .vlan-alert b { color: inherit; }
+
+/* 导出成功提示条（2.13.1） */
+.topo-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 46px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 82vw;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--bg-header);
+  color: var(--text-primary);
+  border: 1px solid var(--border-medium);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, .22);
+  font-size: 12px;
+  line-height: 1.5;
+  z-index: 2000;
+}
+.topo-toast[hidden] { display: none; }
+.topo-toast #topo-toast-text { word-break: break-all; }
+.topo-toast-link {
+  flex: none;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+.topo-toast-close {
+  flex: none;
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}

@@ -11,7 +11,7 @@
   var KEY = 'openshell.topo.theme';
   var current = 'light';
   var listeners = [];
-  var appVersion = '2.13.0';
+  var appVersion = '2.13.1';
 
   function normalize(t) { return String(t || '').toLowerCase() === 'dark' ? 'dark' : 'light'; }
   function readSaved() {

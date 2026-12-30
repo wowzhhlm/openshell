@@ -80,7 +80,7 @@ assert(/term\.onCursorMove\(\(\) => \{[\s\S]*?if \(tab\.cmp && tab\.cmp\.active 
 /* ---------- 5. 版本 ---------- */
 assert(/^2\.\d+\.\d+$/.test(pkg.version), 'package.json 版本应为 2.x.y');
 assert(/<title>openshell 2\.\d+/.test(html), '页面标题应为 2.x');
-assert(/title: 'openshell 2\.\d+ - /.test(main) && /ipcMain\.handle\('app:version', \(\) => '2\.\d+'\)/.test(main), '主进程标题与版本应为 2.x');
-assert(/let ver = '2\.\d+';/.test(js) && /openshell 2\.\d+ · MIT · /.test(js), '渲染层版本应为 2.x');
+assert(/title: 'openshell 2\.\d+(?:\.\d+)? - /.test(main) && /ipcMain\.handle\('app:version', \(\) => '2\.\d+(?:\.\d+)?'\)/.test(main), '主进程标题与版本应为 2.x');
+assert(/let ver = '2\.\d+(?:\.\d+)?';/.test(js) && /openshell 2\.\d+(?:\.\d+)? · MIT · /.test(js), '渲染层版本应为 2.x');
 
 console.log('ENHANCE_29_ALL_PASS — 补全不透明度即时生效与下拉选择、补全跟随光标并显示命令简介回归通过');

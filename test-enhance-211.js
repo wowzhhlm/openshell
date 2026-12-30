@@ -483,8 +483,8 @@ ok('P0/P1 主进程与渲染层：厂商方言下发、diff、快照、只读采
   const renderer = read('src/renderer.js');
   const html = read('src/index.html');
   const pkg = require('./package.json');
-  assert.strictEqual(pkg.version, '2.13.0', 'package.json 版本应为 2.13.0');
-  assert(/ipcMain\.handle\('app:version', \(\) => '2\.13'\)/.test(main), 'app:version 应为 2.13');
+  assert.strictEqual(pkg.version, '2.13.1', 'package.json 版本应为 2.13.1');
+  assert(/ipcMain\.handle\('app:version', \(\) => '2\.13\.1'\)/.test(main), 'app:version 应为 2.13');
   assert(/<title>openshell 2\.13/.test(html), '主窗口标题应为 2.13');
   assert(/<title>openshell 2\.13/, '拓扑窗口标题应为 2.13');
   assert(read('src/topology/index.html').includes('openshell 2.13'), '拓扑页面标题应跟随 2.12');

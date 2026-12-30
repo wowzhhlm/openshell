@@ -517,62 +517,126 @@ function exportTopologyImage(g, cb) {
     done({ ok: false, error: '画布为空，没有可导出的拓扑图' });
     return;
   }
-  var container = document.getElementById('diagram-container');
   var api = (typeof window !== 'undefined' && window.topoApi) ? window.topoApi : null;
-  if (!container || !api || typeof api.exportImage !== 'function') {
+  if (!api || typeof api.exportImage !== 'function') {
     done({ ok: false, error: '主程序未提供图片保存接口' });
     return;
   }
-  // 记录当前缩放与视口，导出后原样恢复
-  var savedZoom = (g.getZoom ? g.getZoom() : 1) || 1;
-  var savedOrigin = (g.getCanvasByPoint ? g.getCanvasByPoint(0, 0) : null);
-  var minimapEl = container.querySelector ? container.querySelector('.g6-minimap') : null;
-  var minimapVis = minimapEl ? minimapEl.style.visibility : '';
-  if (minimapEl) minimapEl.style.visibility = 'hidden';
-  var restore = function () {
-    if (minimapEl) minimapEl.style.visibility = minimapVis;
-    try {
-      g.zoomTo(savedZoom, undefined, false);
-      if (savedOrigin && g.getCanvasByPoint) {
-        var cur = g.getCanvasByPoint(0, 0);
-        var dx = savedOrigin.x - cur.x, dy = savedOrigin.y - cur.y;
-        if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01) g.translate(dx, dy);
-      }
-    } catch (e) {}
-    scheduleTopoGrid();
-  };
-  // 先将整张拓扑适配进当前画布区域，再由主进程按区域截图（含网格背景）
+  var data, bbox;
   try {
-    g.fitView(40);
+    data = JSON.parse(JSON.stringify(g.save()));
+    bbox = g.get('group').getBBox();
   } catch (e) {
-    done({ ok: false, error: '调整视图失败：' + ((e && e.message) || String(e)) });
+    done({ ok: false, error: '读取拓扑数据失败：' + ((e && e.message) || String(e)) });
     return;
   }
-  var capture = function () {
-    // 等待 fitView 动画与网格重绘完成
+  if (!data || !Array.isArray(data.nodes) || !data.nodes.length || !bbox ||
+      !isFinite(bbox.width) || !isFinite(bbox.height) || bbox.width <= 0 || bbox.height <= 0) {
+    done({ ok: false, error: '拓扑图为空，无法导出' });
+    return;
+  }
+  // 在屏幕外容器里用副本图渲染整张拓扑（约 2 倍尺寸），完全不改动主画布缩放与视口
+  var maxSide = 4200;
+  var scale = Math.min(2, maxSide / Math.max(bbox.width, bbox.height));
+  if (!(scale > 0.2)) scale = 0.2;
+  // 以拓扑内容包围盒为主体紧密裁剪，仅保留 16px 外边距（不再导出整张画布/大片空白）
+  var margin = 16;
+  var bgColor = _tpVar('--bg-canvas', '#f3f4f6');
+  var W = Math.max(48, Math.ceil(bbox.width * scale));
+  var H = Math.max(48, Math.ceil(bbox.height * scale));
+  var host = document.createElement('div');
+  host.className = 'topo-export-host';
+  host.style.cssText = 'position:fixed;left:-30000px;top:0;width:' + W + 'px;height:' + H + 'px;overflow:hidden;';
+  document.body.appendChild(host);
+  var tg = null, finished = false, timer = null;
+  var cleanup = function () {
+    if (timer) { clearTimeout(timer); timer = null; }
+    try { if (tg && !tg.destroyed) tg.destroy(); } catch (e1) {}
+    try { if (host && host.parentNode) host.parentNode.removeChild(host); } catch (e2) {}
+  };
+  var finish = function (res) {
+    if (finished) return;
+    finished = true;
+    cleanup();
+    done(res);
+  };
+  try {
+    tg = new G6.Graph({
+      container: host, width: W, height: H,
+      fitView: true, fitViewPadding: 0, animate: false,
+      modes: { default: [] },
+      defaultNode: {
+        type: 'router', size: [56, 56],
+        labelCfg: { style: { fill: _tpVar('--node-label', '#1f2328'), fontSize: 12, fontFamily: 'Segoe UI,PingFang SC,Microsoft YaHei,sans-serif' } },
+        anchorPoints: [[0.5, 0], [0.5, 1], [0, 0.5], [1, 0.5]],
+      },
+      defaultEdge: { type: 'topo-edge' },
+    });
+    tg.data(data);
+    tg.render();
+  } catch (e3) {
+    finish({ ok: false, error: '渲染导出图失败：' + ((e3 && e3.message) || String(e3)) });
+    return;
+  }
+  timer = setTimeout(function () { finish({ ok: false, error: '生成图片超时' }); }, 15000);
+  var grab = function () {
+    // 等副本图完成绘制（两帧 + 短暂延时）
     setTimeout(function () {
-      var rect = container.getBoundingClientRect();
-      var payload = {
-        rect: {
-          x: Math.round(rect.left), y: Math.round(rect.top),
-          width: Math.round(rect.width), height: Math.round(rect.height)
-        }
-      };
-      Promise.resolve(api.exportImage(payload)).then(function (res) {
-        restore();
-        done(res || { ok: false, error: '保存图片失败' });
-      }).catch(function (err) {
-        restore();
-        done({ ok: false, error: (err && err.message) || String(err) });
-      });
-    }, 650);
+      if (finished) return;
+      try {
+        if (typeof tg.toFullDataURL !== 'function') { finish({ ok: false, error: '当前图表引擎不支持导出图片' }); return; }
+        tg.toFullDataURL(function (dataUrl) {
+          if (finished) return;
+          if (!dataUrl || String(dataUrl).indexOf('data:image/png') !== 0) {
+            finish({ ok: false, error: '生成 PNG 图片失败' });
+            return;
+          }
+          // 整图按 4:3 画幅输出：拓扑内容作为主体居中，四周补当前主题的纯色背景（不画网格）
+          var img = new Image();
+          img.onerror = function () { finish({ ok: false, error: '生成 PNG 图片失败' }); };
+          img.onload = function () {
+            if (finished) return;
+            try {
+              var iw = img.naturalWidth || img.width;
+              var ih = img.naturalHeight || img.height;
+              if (!(iw > 0) || !(ih > 0)) { finish({ ok: false, error: '生成 PNG 图片失败' }); return; }
+              // 画幅宽:高 = 4:3；宽为 4 的倍数，保证比例精确且能容纳拓扑内容
+              var FW = Math.ceil(Math.max(iw, ih * 4 / 3) / 4) * 4;
+              var FH = FW * 3 / 4;
+              if (FH < ih) { FH = Math.ceil(ih / 3) * 3; FW = FH * 4 / 3; }
+              var cv = document.createElement('canvas');
+              cv.width = FW; cv.height = FH;
+              var ctx = cv.getContext('2d');
+              ctx.fillStyle = bgColor;
+              ctx.fillRect(0, 0, FW, FH);
+              ctx.drawImage(img, Math.round((FW - iw) / 2), Math.round((FH - ih) / 2), iw, ih);
+              var outUrl = cv.toDataURL('image/png');
+              if (!outUrl || outUrl.indexOf('data:image/png') !== 0) { finish({ ok: false, error: '生成 PNG 图片失败' }); return; }
+              // 进入「另存为」对话框后不计超时：用户可能停留任意时间再选择目录
+              if (timer) { clearTimeout(timer); timer = null; }
+              Promise.resolve(api.exportImage({ dataUrl: outUrl })).then(function (res) {
+                finish(res || { ok: false, error: '保存图片失败' });
+              }).catch(function (err) {
+                finish({ ok: false, error: (err && err.message) || String(err) });
+              });
+            } catch (e5) {
+              finish({ ok: false, error: '生成图片失败：' + ((e5 && e5.message) || String(e5)) });
+            }
+          };
+          img.src = dataUrl;
+        }, 'image/png', { backgroundColor: bgColor, padding: margin });
+      } catch (e4) {
+        finish({ ok: false, error: '生成图片失败：' + ((e4 && e4.message) || String(e4)) });
+      }
+    }, 220);
   };
   if (typeof requestAnimationFrame === 'function') {
-    requestAnimationFrame(function () { requestAnimationFrame(capture); });
+    requestAnimationFrame(function () { requestAnimationFrame(grab); });
   } else {
-    capture();
+    grab();
   }
 }
+
 /* ============================================================
    G6 Graph 实例
    ============================================================ */

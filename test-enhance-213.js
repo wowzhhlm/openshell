@@ -262,7 +262,7 @@ ok('2.13 对齐不缩放：autoLayoutGraph 保持当前缩放/视口，不再调
 });
 
 /* ============ 4. 导出图片 ============ */
-ok('2.13 导出图片：工具栏按钮 / 整图适配抓取 / 视口恢复 / PNG 校验齐全', () => {
+ok('2.13 导出图片：工具栏按钮 / 页面提示条 / PNG 落盘链路齐全（2.13.1 起改为离屏整图导出）', () => {
   const html = read('src/topology/index.html');
   const g6 = read('src/topology/js/g6-setup.js');
   const app = read('src/topology/js/app.js');
@@ -273,13 +273,14 @@ ok('2.13 导出图片：工具栏按钮 / 整图适配抓取 / 视口恢复 / PN
   const fnEnd = g6.indexOf('G6 Graph 实例');
   assert(fnStart > 0 && fnEnd > fnStart, '应定义 exportTopologyImage');
   const fnBody = g6.slice(fnStart, fnEnd);
-  assert(/g\.fitView\(40\)/.test(fnBody) && /getBoundingClientRect/.test(fnBody) && /api\.exportImage\(/.test(fnBody), '导出前应适配整图并把画布区域交给主进程');
-  assert(/savedZoom/.test(fnBody) && /savedOrigin/.test(fnBody) && /restore\(\)/.test(fnBody), '导出后应恢复原缩放与视口');
-  assert(!/toFullDataURL/.test(fnBody), '不再使用会产出空白图的 G6 toFullDataURL');
+  assert(/g\.save\(\)/.test(fnBody) && /new G6\.Graph\(/.test(fnBody) && /toFullDataURL\(/.test(fnBody) && /api\.exportImage\(/.test(fnBody), '应通过离屏副本图渲染整图并交给主进程保存');
+  assert(/left:-30000px/.test(fnBody) && /fitViewPadding: 0/.test(fnBody), '副本图应放在屏幕外并按拓扑包围盒紧凑适配');
+  assert(!/g\.fitView\(|getBoundingClientRect|savedZoom|savedOrigin/.test(fnBody), '导出过程不得再改动主画布缩放/视口');
   assert(app.includes('exportImage: function') && app.includes('btn-export-image') && app.includes('exportTopologyImage(graph'), 'app 应绑定按钮并暴露 exportImage');
   assert(preload.includes("exportImage: (payload) => ipcRenderer.invoke('topology:exportImage', payload)"), 'preload 应暴露 exportImage 白名单 IPC');
   assert(main.includes("ipcMain.handle('topology:exportImage'"), '主进程应注册 topology:exportImage');
-  assert(main.includes('sender.capturePage({ x: cx, y: cy, width: cw, height: ch })'), '主进程应按渲染层提交的区域 capturePage');
+  assert(main.includes("data:image/png;base64,"), '主进程应支持 PNG dataURL 解码保存');
+  assert(main.includes('sender.capturePage({ x: cx, y: cy, width: cw, height: ch })'), '主进程应保留旧版 capturePage 兼容分支');
   assert(/\.toPNG\(\)/.test(main), '主进程应输出 PNG');
   assert(/0x89, 0x50, 0x4e, 0x47/.test(main), '主进程应校验 PNG 魔数');
   assert(/path\.join\(EXPORT_DIR,\s*'拓扑图'\)/.test(main) && /fsp\.writeFile\(full,\s*png\)/.test(main), 'PNG 应写入 导出\\拓扑图 目录');
@@ -288,13 +289,13 @@ ok('2.13 导出图片：工具栏按钮 / 整图适配抓取 / 视口恢复 / PN
 /* ============ 5. 版本与文案 ============ */
 ok('2.13 版本与文案：package / main / theme / 页面同步 2.13，关于弹窗说明新能力', () => {
   const pkg = require('./package.json');
-  assert.strictEqual(pkg.version, '2.13.0', 'package.json 版本应为 2.13.0');
+  assert.strictEqual(pkg.version, '2.13.1', 'package.json 版本应为 2.13.1');
   assert(/test-enhance-213\.js/.test(pkg.scripts.test), 'npm test 应包含 2.13 测试');
   const main = read('src/main.js');
-  assert(/ipcMain\.handle\('app:version', \(\) => '2\.13'\)/.test(main), 'app:version 应为 2.13');
-  assert(/title: 'openshell 2\.13 · 网络拓扑配置工具'/.test(main), '拓扑窗口标题应为 2.13');
+  assert(/ipcMain\.handle\('app:version', \(\) => '2\.13\.1'\)/.test(main), 'app:version 应为 2.13');
+  assert(/title: 'openshell 2\.13\.1 · 网络拓扑配置工具'/.test(main), '拓扑窗口标题应为 2.13');
   const theme = read('src/topology/js/theme.js');
-  assert(/appVersion = '2\.13\.0'/.test(theme), '拓扑主题脚本版本应为 2.13.0');
+  assert(/appVersion = '2\.13\.1'/.test(theme), '拓扑主题脚本版本应为 2.13.1');
   const html = read('src/topology/index.html');
   assert(html.includes('openshell 2.13'), '拓扑页面应同步 2.13');
   assert(/2\.13 新增/.test(html) && /导出图片/.test(html) && /横平竖直/.test(html) && /中间线/.test(html) && /缩放/.test(html), '关于弹窗应说明 2.13 新能力');

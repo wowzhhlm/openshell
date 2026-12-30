@@ -51,6 +51,30 @@
     };
   }
 
+  // 导出成功等操作的非阻塞提示条：显示路径，可直接在文件夹中显示
+  function showTopoToast(text, revealPath) {
+    var box = document.getElementById('topo-toast');
+    if (!box) return;
+    var txt = document.getElementById('topo-toast-text');
+    if (txt) txt.textContent = text || '';
+    var rv = document.getElementById('topo-toast-reveal');
+    if (rv) {
+      rv.hidden = !revealPath;
+      rv.onclick = function () {
+        if (revealPath && window.topoApi && typeof window.topoApi.revealExport === 'function') {
+          Promise.resolve(window.topoApi.revealExport(revealPath)).then(function (r) {
+            if (r && r.ok === false) alert('打开文件夹失败：' + (r.error || '未知错误'));
+          }).catch(function () {});
+        }
+      };
+    }
+    box.hidden = false;
+    if (showTopoToast._t) clearTimeout(showTopoToast._t);
+    showTopoToast._t = setTimeout(function () { box.hidden = true; }, 15000);
+    var cl = document.getElementById('topo-toast-close');
+    if (cl) cl.onclick = function () { box.hidden = true; };
+  }
+
   function wireToolbar() {
     bind('btn-new',          'click', toolbarClear);
     bind('btn-open',         'click', toolbarImport);
@@ -68,6 +92,7 @@
       exportTopologyImage(graph, function(res) {
         var hint = document.getElementById('stat-hint');
         if (res && res.ok) {
+          var sizeTxt = (res.width && res.height) ? ('（' + res.width + '×' + res.height + '）') : '';
           if (hint) {
             hint.textContent = '图片已导出：' + res.path;
             setTimeout(function() {
@@ -76,6 +101,9 @@
               }
             }, 10000);
           }
+          showTopoToast('图片已导出' + sizeTxt + '：' + res.path, res.path);
+        } else if (res && res.canceled) {
+          // 用户在「另存为」对话框中取消，不提示错误
         } else {
           alert('导出图片失败：' + ((res && res.error) || '未知错误'));
         }

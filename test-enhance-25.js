@@ -262,7 +262,7 @@ const pkg = require('./package.json');
   assert(/cfg\.sock = await openSshTunnel/.test(mainJs), 'ssh:connect 应把跳板流交给 cfg.sock');
   assert(/cfg\.sock = await openProxyTunnel/.test(mainJs), 'ssh:connect 应支持代理流');
   assert(/ipcMain\.handle\('dialog:selectFolder'/.test(mainJs), '应有选择下载目录的对话框');
-  assert(/ipcMain\.handle\('app:version', \(\) => '2\.\d+'\)/.test(mainJs), 'app:version 应为 2.x');
+  assert(/ipcMain\.handle\('app:version', \(\) => '2\.\d+(?:\.\d+)?'\)/.test(mainJs), 'app:version 应为 2.x');
 
   assert(/'sftp:downloadDir'/.test(preloadJs) && /selectFolder:/.test(preloadJs), 'preload 应暴露新接口');
   assert(/sftpDownloadDir:/.test(preloadJs), 'preload 应提供 sftpDownloadDir');

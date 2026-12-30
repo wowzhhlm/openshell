@@ -120,7 +120,7 @@ assert(/\.cmd-desc\s*\{/.test(css) && /row\.appendChild\(term\);[\s\S]*?cmd-desc
 assert(!/\.cmd-tag\s*\{/.test(css) && !/\.cmd-tag\.oe/.test(css), '候选栏不再显示所属系统标签');
 
 const main = read('src/main.js');
-assert(/ipcMain\.handle\('app:version', \(\) => '2\.\d+'\)/.test(main), 'app:version 应为 2.x');
+assert(/ipcMain\.handle\('app:version', \(\) => '2\.\d+(?:\.\d+)?'\)/.test(main), 'app:version 应为 2.x');
 assert(/v2\.\d/.test(read('README.md')), 'README 应包含最新迭代说明');
 
 assert(/^2\.\d+\.\d+$/.test(pkg.version), 'package.json 版本应为 2.x.y');
